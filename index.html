@@ -34,6 +34,12 @@
     <select id="hand"><option value="R">오른손잡이</option><option value="L">왼손잡이</option></select></div>
 </div>
 <div class="row">
+  <div><label>카메라</label>
+    <select id="cam"><option value="environment">뒤쪽 카메라</option><option value="user">앞쪽 카메라 (화면 보며 연습)</option></select></div>
+  <div><label>화면 좌우 반전</label>
+    <select id="mirror"><option value="auto">자동 (앞쪽일 때 거울처럼)</option><option value="1">항상 반전</option><option value="0">반전 안 함</option></select></div>
+</div>
+<div class="row">
   <div><label>AI 종합 코칭</label>
     <select id="aiEvery"><option value="0">끄기 (즉시 음성만)</option><option value="1">매 스윙</option><option value="5" selected>5번마다</option><option value="10">10번마다</option></select></div>
   <div><label>음성 안내</label>
@@ -98,7 +104,7 @@ const hud = t => { $("hud").textContent = t; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---- 설정 저장 ----
-for (const id of ["view", "hand", "aiEvery", "voice", "model"]) {
+for (const id of ["view", "hand", "aiEvery", "voice", "model", "cam", "mirror"]) {
   try { const v = localStorage.getItem("golf_" + id); if (v) $(id).value = v; } catch (e) {}
   $(id).addEventListener("change", () => { try { localStorage.setItem("golf_" + id, $(id).value); } catch (e) {} });
 }
@@ -130,6 +136,15 @@ function drawSkeleton(c, lm, W, H, color) {
     if (lm[i].v < 0.3) continue;
     c.beginPath(); c.arc(lm[i].x * W, lm[i].y * H, Math.max(4, W / 120), 0, 7); c.fill();
   }
+}
+
+// ---- 화면 좌우 반전 (보이는 화면만 반전, 분석은 원래 영상 기준) ----
+function mirrored() {
+  const m = $("mirror").value;
+  return m === "1" || (m === "auto" && $("cam").value === "user");
+}
+function withMirror(c, W, fn) {
+  if (mirrored()) { c.save(); c.setTransform(-1, 0, 0, 1, W, 0); fn(); c.restore(); } else fn();
 }
 
 // ---- 측정용 좌표 (픽셀 단위) ----
@@ -166,8 +181,10 @@ async function loop() {
     const raw = res.landmarks && res.landmarks[0];
     const lm = raw ? raw.map(p => ({ x: p.x, y: p.y, v: p.visibility ?? 1 })) : null;
     if (!replaying) {
-      ctx.drawImage(vid, 0, 0, cv.width, cv.height);
-      if (lm) drawSkeleton(ctx, lm, cv.width, cv.height, state === "idle" ? "#9ca3af" : "#4ade80");
+      withMirror(ctx, cv.width, () => {
+        ctx.drawImage(vid, 0, 0, cv.width, cv.height);
+        if (lm) drawSkeleton(ctx, lm, cv.width, cv.height, state === "idle" ? "#9ca3af" : "#4ade80");
+      });
     }
     let bmp = null;
     if (frameNo++ % 2 === 0) {          // 느리게 보기용 작은 사진 (2장에 1장)
@@ -258,8 +275,8 @@ function analyze() {
   const issues = [];
 
   if (face) {
-    // 정면: 오른손잡이는 화면 왼쪽이 뒤쪽(백스윙 방향)
-    const trail = R ? -1 : 1;
+    // 정면: 뒤쪽(백스윙 방향)을 어깨 위치로 판단 (카메라가 좌우 반전돼도 정확)
+    const trail = Math.sign(R ? (A.g.rs.x - A.g.ls.x) : (A.g.ls.x - A.g.rs.x)) || (R ? -1 : 1);
     const headTop = (P.g.nose.x - A.g.nose.x) / T * trail;
     const headImp = (I.g.nose.x - A.g.nose.x) / T * trail;
     const hipTop = (P.g.hip.x - A.g.hip.x) / T * trail;
@@ -399,8 +416,10 @@ $("replay").onclick = async () => {
   const frames = lastSwing.seg.filter(x => x.bmp);
   const keyTimes = Object.entries(lastSwing.keys).map(([k, f]) => [k, f.t]);
   for (const x of frames) {
-    ctx.drawImage(x.bmp, 0, 0, cv.width, cv.height);
-    if (x.lm) drawSkeleton(ctx, x.lm, cv.width, cv.height, "#facc15");
+    withMirror(ctx, cv.width, () => {
+      ctx.drawImage(x.bmp, 0, 0, cv.width, cv.height);
+      if (x.lm) drawSkeleton(ctx, x.lm, cv.width, cv.height, "#facc15");
+    });
     const near = keyTimes.find(([, kt]) => Math.abs(kt - x.t) < 60);
     hud("⏪ 느리게 보기" + (near ? " · " + near[0] : ""));
     await sleep(near ? 600 : 180);
@@ -421,6 +440,43 @@ $("ask").onclick = () => {
   status("🎤 질문하세요... (예: 왜 자꾸 슬라이스가 나?)");
   rec.start();
 };
+
+// ---- 카메라 켜기 (앞/뒤 전환에도 사용) ----
+async function openCamera() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  const facing = $("cam").value;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { exact: facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
+      audio: false
+    });
+  } catch (e) {
+    if (e.name === "NotAllowedError") throw e;
+    // 정확히 맞는 카메라가 없으면 가까운 것으로
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false
+    });
+  }
+  vid.srcObject = stream;
+  await vid.play();
+  for (let i = 0; i < 50 && !vid.videoWidth; i++) await sleep(100);   // 영상 크기가 정해질 때까지 대기
+  if (!vid.videoWidth) throw new Error("카메라 영상이 들어오지 않아요. 다른 앱이 카메라를 쓰고 있는지 확인하세요.");
+  cv.width = vid.videoWidth; cv.height = vid.videoHeight;
+  BW = 240; BH = Math.round(240 * cv.height / cv.width);
+  prevF = null; resetSwing();
+}
+
+// 연습 중에 카메라를 바꾸면 바로 전환
+$("cam").addEventListener("change", async () => {
+  if (!running) return;
+  try {
+    status("카메라 전환 중...");
+    await openCamera();
+    status($("cam").value === "user" ? "앞쪽 카메라 · 화면을 보며 연습하세요" : "뒤쪽 카메라");
+  } catch (e) {
+    status("❌ 카메라 전환 실패: " + e.message);
+  }
+});
 
 // ---- 시작 / 정지 ----
 async function start() {
@@ -450,16 +506,7 @@ async function start() {
       catch (e) { landmarker = await PoseLandmarker.createFromOptions(fs, opts("CPU")); }
     }
     status("③ 카메라를 켜는 중... (카메라 권한을 물으면 '허용')");
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
-      audio: false
-    });
-    vid.srcObject = stream;
-    await vid.play();
-    for (let i = 0; i < 50 && !vid.videoWidth; i++) await sleep(100);   // 영상 크기가 정해질 때까지 대기
-    if (!vid.videoWidth) throw new Error("카메라 영상이 들어오지 않아요. 다른 앱이 카메라를 쓰고 있는지 확인하세요.");
-    cv.width = vid.videoWidth; cv.height = vid.videoHeight;
-    BW = 240; BH = Math.round(240 * cv.height / cv.width);
+    await openCamera();
     try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
     running = true; resetSwing();
     $("btn").textContent = "■ 연습 끝"; $("btn").className = "stop";
