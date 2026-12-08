@@ -22,10 +22,38 @@
   td,th{border-bottom:1px solid #333;padding:5px 4px;text-align:left;vertical-align:top}
   details{margin-top:8px;color:#aaa}
   a{color:#93c5fd}
+  [hidden]{display:none!important}
+  h2{font-size:18px;margin:14px 0 4px} h3{font-size:16px;margin:16px 0 6px}
+  .nav{display:flex;gap:6px;margin:0 0 6px}
+  .nav button{margin:0;padding:10px 4px;font-size:15px;background:#262626}
+  .nav button.on{background:#2563eb}
+  textarea{width:100%;box-sizing:border-box;padding:9px;font-size:16px;border-radius:8px;border:1px solid #444;background:#222;color:#eee;font-family:inherit}
+  .chk{display:flex;gap:8px;align-items:center;color:#ddd;font-size:14px;margin-top:8px}
+  .chk input{width:auto}
+  .cap{margin-top:10px;padding:8px 10px 10px;background:#181818;border-radius:10px}
+  .msg{margin-top:8px;font-size:14px;color:#facc15;white-space:pre-wrap}
+  .auto{margin-top:10px;padding:10px;background:#172033;border-radius:8px;font-size:14px;line-height:1.6;white-space:pre-wrap}
+  .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
+  .grid figure{margin:0;position:relative}
+  .grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;display:block;background:#000}
+  .grid figcaption{position:absolute;left:3px;bottom:3px;font-size:11px;background:rgba(0,0,0,.65);padding:1px 4px;border-radius:4px}
+  .jrow{padding:10px;border-bottom:1px solid #333;font-size:14px;line-height:1.5;cursor:pointer}
+  .jrow b{font-size:15px}
+  .overlay{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:10;overflow-y:auto;padding:12px}
+  .vbox{max-width:640px;margin:0 auto}
+  .vbox img{width:100%;border-radius:8px;display:block}
+  .flash{animation:fl .35s ease-out}
+  @keyframes fl{from{filter:brightness(3)}to{filter:none}}
 </style>
 </head>
 <body>
 <h1>⛳ AI 골프 코치</h1>
+<div class="nav">
+  <button data-tab="practice" class="on">🏌️ 연습</button>
+  <button data-tab="journal">📒 일지</button>
+  <button data-tab="photos">📷 사진</button>
+</div>
+<section id="tab-practice">
 
 <div class="row">
   <div><label>촬영 방향</label>
@@ -65,6 +93,19 @@
   <button class="sub" id="replay">⏪ 마지막 스윙 느리게 보기</button>
   <button class="sub" id="ask">🎤 코치에게 질문</button>
 </div>
+<div class="cap">
+  <div class="row">
+    <div><label>사진 종류</label>
+      <select id="capTag"><option>좋은 자세</option><option>그립</option><option>어드레스</option><option>탑</option><option>피니시</option><option>기타</option></select></div>
+    <div><label>타이머</label>
+      <select id="capTimer"><option value="0">바로</option><option value="3" selected>3초</option><option value="5">5초</option><option value="10">10초</option></select></div>
+  </div>
+  <label class="chk"><input type="checkbox" id="capSkel"> 관절 선도 함께 저장</label>
+  <div class="row">
+    <button class="sub" id="capBtn">📸 지금 화면 찍기</button>
+    <button class="sub" id="capSwing">⭐ 마지막 스윙 장면 저장</button>
+  </div>
+</div>
 <div id="coach"></div>
 <table><thead><tr><th>#</th><th>템포</th><th>지적 사항</th></tr></thead><tbody id="log"></tbody></table>
 <details style="font-size:13px;color:#999;line-height:1.6">
@@ -81,6 +122,75 @@
   무료 API 요금제에서는 전송 내용이 구글 서비스 개선에 쓰일 수 있습니다.</p>
 </details>
 <p style="font-size:13px;color:#888;line-height:1.5">측정과 AI 코칭은 참고용입니다. 통증이 있거나 큰 자세 변경은 레슨 프로와 상의하세요.</p>
+</section>
+
+<section id="tab-journal" hidden>
+  <h2>📒 골프 일지</h2>
+  <div class="row">
+    <div><label>날짜</label><input type="date" id="jDate"></div>
+    <div><label>장소</label>
+      <select id="jPlace"><option>연습장</option><option>스크린 골프</option><option>필드</option><option>집</option><option>기타</option></select></div>
+  </div>
+  <div class="row">
+    <div><label>컨디션</label>
+      <select id="jMood"><option value="5">😄 아주 좋음</option><option value="4">🙂 좋음</option><option value="3" selected>😐 보통</option><option value="2">😕 별로</option><option value="1">😫 나쁨</option></select></div>
+    <div><label>연습 시간(분)</label><input type="number" id="jMin" inputmode="numeric" min="0"></div>
+  </div>
+  <label>사용 클럽</label><input id="jClubs" placeholder="예: 7번 아이언, 드라이버">
+  <div id="jAuto" class="auto">오늘 연습 기록이 아직 없어요.</div>
+  <label>오늘 연습한 내용</label><textarea id="jWhat" rows="3" placeholder="예: 하프 스윙 50개, 드라이버 30개"></textarea>
+  <label>잘된 점</label><textarea id="jGood" rows="2"></textarea>
+  <label>고칠 점</label><textarea id="jFix" rows="2"></textarea>
+  <label>다음 목표</label><textarea id="jNext" rows="2"></textarea>
+  <div id="jAIText" class="auto" hidden></div>
+  <label>이날 사진</label>
+  <div id="jPhotos" class="grid"></div>
+  <div class="row">
+    <button id="jSave">💾 일지 저장</button>
+    <button class="sub" id="jAI">🤖 AI 코멘트</button>
+  </div>
+  <div id="jMsg" class="msg"></div>
+  <h3>지난 일지</h3>
+  <div id="jList"></div>
+  <details>
+    <summary>백업 / 복원 (폰을 바꾸거나 브라우저 기록을 지우기 전에)</summary>
+    <p style="font-size:13px;color:#aaa;line-height:1.5">일지와 사진은 이 폰의 이 브라우저 안에만 저장됩니다. 브라우저의 사이트 데이터를 지우면 사라지니, 가끔 백업 파일을 받아 두세요.</p>
+    <div class="row">
+      <button class="sub" id="bkJ">📄 일지만 백업</button>
+      <button class="sub" id="bkAll">🗂 사진 포함 백업</button>
+    </div>
+    <label>백업 파일 불러오기</label>
+    <input type="file" id="bkIn" accept=".json,application/json">
+  </details>
+</section>
+
+<section id="tab-photos" hidden>
+  <h2>📷 사진</h2>
+  <div class="row">
+    <div><label>날짜</label><select id="pDate"><option value="">전체</option></select></div>
+    <div><label>종류</label>
+      <select id="pTag"><option value="">전체</option><option>좋은 자세</option><option>그립</option><option>어드레스</option><option>탑</option><option>피니시</option><option>스윙 장면</option><option>기타</option></select></div>
+  </div>
+  <div id="pUsage" class="msg"></div>
+  <div id="pGrid" class="grid"></div>
+</section>
+
+<div id="viewer" class="overlay" hidden>
+  <div class="vbox">
+    <img id="vImg" alt="사진">
+    <div id="vInfo" class="msg" style="color:#ddd"></div>
+    <label>메모</label><textarea id="vMemo" rows="2"></textarea>
+    <div class="row">
+      <button class="sub" id="vSave">💾 메모 저장</button>
+      <button class="sub" id="vShare">⬇️ 폰에 저장</button>
+    </div>
+    <div class="row">
+      <button class="stop" id="vDel">🗑 삭제</button>
+      <button class="sub" id="vClose">닫기</button>
+    </div>
+  </div>
+</div>
+
 <video id="vid" playsinline muted style="display:none"></video>
 
 <script>
@@ -124,6 +234,19 @@ let BW = 240, BH = 427, frameNo = 0;
 const snapCv = document.createElement("canvas"), snapCtx = snapCv.getContext("2d");
 let state = "idle", stillSince = 0, addr = null, startF = null, topF = null, impactF = null, finishF = null, prevF = null;
 let swings = [], sinceAI = 0, lastSwing = null;
+let hi = {};                       // 스윙 핵심 장면 고화질 사진 (사진 저장·AI 분석용)
+const hiCv = document.createElement("canvas"), hiCtx = hiCv.getContext("2d");
+function setHi(k) {
+  try {
+    const target = hi;
+    const w = Math.min(960, vid.videoWidth), h = Math.round(w * vid.videoHeight / vid.videoWidth);
+    if (!w || !h) return;
+    hiCv.width = w; hiCv.height = h;
+    hiCtx.drawImage(vid, 0, 0, w, h);
+    createImageBitmap(hiCv).then(b => { if (target[k]) target[k].close(); target[k] = b; }).catch(() => {});
+  } catch (e) {}
+}
+function clearHi(obj) { for (const k in obj) { try { obj[k].close(); } catch (e) {} } }
 
 // ---- 그리기 ----
 function drawSkeleton(c, lm, W, H, color) {
@@ -206,6 +329,7 @@ async function loop() {
 
 // ---- 스윙 단계 추적: 어드레스 → 백스윙 → 탑 → 다운스윙 → 임팩트 → 피니시 ----
 function resetSwing(msg) {
+  clearHi(hi); hi = {};
   state = "idle"; stillSince = 0; addr = startF = topF = impactF = finishF = null;
   if (msg) hud(msg);
 }
@@ -229,7 +353,7 @@ function track(t) {
       break;
 
     case "address":
-      if (handsLow && f.speed < 0.6) { addr = f; break; }          // 가만히 있는 동안 계속 갱신
+      if (handsLow && f.speed < 0.6) { addr = f; if (frameNo % 4 === 0) setHi("어드레스"); break; }  // 가만히 있는 동안 계속 갱신
       if (dist(g.hands, addr.g.hands) / T > 0.3) {
         // 실제로 움직이기 시작한 순간을 거슬러 올라가 찾기 (템포 정확도)
         startF = f;
@@ -239,12 +363,12 @@ function track(t) {
           if (dist(b.g.hands, addr.g.hands) / T < 0.06) { startF = b; break; }
           startF = b;
         }
-        topF = f; state = "back"; hud("백스윙...");
+        topF = f; setHi("백스윙 탑"); state = "back"; hud("백스윙...");
       }
       break;
 
     case "back":
-      if (g.hands.y < topF.g.hands.y) topF = f;
+      if (g.hands.y < topF.g.hands.y) { topF = f; setHi("백스윙 탑"); }
       const wentHigh = topF.g.hands.y < g.sh.y + 0.2 * T;
       if (wentHigh && g.hands.y > topF.g.hands.y + 0.3 * T) { state = "down"; break; }   // 탑에서 내려오기 시작
       if (!wentHigh && t - startF.t > 300 && g.hands.y > addr.g.hands.y - 0.1 * T) { state = "address"; break; } // 왜글
@@ -252,12 +376,12 @@ function track(t) {
       break;
 
     case "down":
-      if (g.hands.y >= addr.g.hands.y - 0.15 * T) { impactF = f; finishF = f; state = "follow"; hud("임팩트!"); break; }
+      if (g.hands.y >= addr.g.hands.y - 0.15 * T) { impactF = f; finishF = f; setHi("임팩트"); state = "follow"; hud("임팩트!"); break; }
       if (t - topF.t > 1500) resetSwing("다운스윙이 감지되지 않았어요");
       break;
 
     case "follow":
-      if (g.hands.y < finishF.g.hands.y) finishF = f;
+      if (g.hands.y < finishF.g.hands.y) { finishF = f; setHi("피니시"); }
       if (t - impactF.t > 1200) analyze();
       break;
   }
@@ -318,9 +442,11 @@ function analyze() {
   if (lastSwing) releaseSwing(lastSwing);
   const seg = buf.filter(x => x.t >= A.t - 200 && x.t <= F.t + 500);
   seg.forEach(x => { if (x.bmp) x.keep = true; });
-  lastSwing = { n, seg, keys: { "어드레스": A, "백스윙 탑": P, "임팩트": I, "피니시": F }, m, issues };
+  lastSwing = { n, seg, keys: { "어드레스": A, "백스윙 탑": P, "임팩트": I, "피니시": F }, m, issues, hi };
+  hi = {};
 
   swings.push({ n, m, issue: issues[0] ? issues[0].msg : "좋음" });
+  saveSession().catch(() => {});
   const tr = document.createElement("tr");
   tr.innerHTML = `<td>${n}</td><td>${tempo.toFixed(1)}:1</td><td></td>`;
   tr.lastChild.textContent = issues[0] ? issues[0].msg : "좋음 👍";
@@ -332,6 +458,7 @@ function analyze() {
 }
 
 function releaseSwing(sw) {
+  clearHi(sw.hi || {});
   for (const x of sw.seg) {
     x.keep = false;
     if (x.bmp && !buf.includes(x)) { x.bmp.close(); x.bmp = null; }
@@ -339,7 +466,14 @@ function releaseSwing(sw) {
 }
 
 // 핵심 장면을 골격 선과 함께 JPEG 로 만들기
-async function keyJpeg(sw, frame) {
+async function keyJpeg(sw, frame, name) {
+  if (sw.hi && sw.hi[name]) {
+    const b = sw.hi[name];
+    const c = document.createElement("canvas"); c.width = b.width; c.height = b.height;
+    const g = c.getContext("2d"); g.drawImage(b, 0, 0);
+    if (frame.lm) drawSkeleton(g, frame.lm, c.width, c.height, "#4ade80");
+    return blobToB64(await new Promise(r => c.toBlob(r, "image/jpeg", 0.8)));
+  }
   const cands = sw.seg.filter(x => x.bmp);
   if (!cands.length) return null;
   const best = cands.reduce((a, b) => Math.abs(b.t - frame.t) < Math.abs(a.t - frame.t) ? b : a);
@@ -347,10 +481,7 @@ async function keyJpeg(sw, frame) {
   const g = c.getContext("2d");
   g.drawImage(best.bmp, 0, 0, c.width, c.height);
   if (best.lm) drawSkeleton(g, best.lm, c.width, c.height, "#4ade80");
-  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.8));
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(s);
+  return blobToB64(await new Promise(r => c.toBlob(r, "image/jpeg", 0.8)));
 }
 
 // ---- Gemini 종합 코칭 / 질문 답변 ----
@@ -385,7 +516,7 @@ async function aiCoach(question) {
       `측정값: ${JSON.stringify(recent)}`;
     const parts = [{ text: prompt }];
     for (const [name, frame] of Object.entries(lastSwing.keys)) {
-      const b64 = await keyJpeg(lastSwing, frame);
+      const b64 = await keyJpeg(lastSwing, frame, name);
       if (b64) parts.push({ text: name + " 장면:" }, { inline_data: { mime_type: "image/jpeg", data: b64 } });
     }
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${cleanModel()}:generateContent`, {
@@ -439,6 +570,318 @@ $("ask").onclick = () => {
   rec.onend = () => { if ($("status").textContent.startsWith("🎤")) status(""); };
   status("🎤 질문하세요... (예: 왜 자꾸 슬라이스가 나?)");
   rec.start();
+};
+
+// =================== 저장소 (이 브라우저 안 IndexedDB) ===================
+const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+let dbp = null;
+function db() {
+  if (!dbp) dbp = new Promise((res, rej) => {
+    const r = indexedDB.open("golfcoach", 1);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      d.createObjectStore("journal", { keyPath: "date" });
+      d.createObjectStore("photos", { keyPath: "id", autoIncrement: true }).createIndex("date", "date");
+      d.createObjectStore("sessions", { keyPath: "id", autoIncrement: true }).createIndex("date", "date");
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+async function tx(store, mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction(store, mode), req = fn(t.objectStore(store));
+    let out; if (req) req.onsuccess = () => { out = req.result; };
+    t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+}
+const dbPut = (st, v) => tx(st, "readwrite", s => s.put(v));
+const dbGet = (st, k) => tx(st, "readonly", s => s.get(k));
+const dbDel = (st, k) => tx(st, "readwrite", s => s.delete(k));
+const dbAll = st => tx(st, "readonly", s => s.getAll());
+const dbByDate = (st, d) => tx(st, "readonly", s => s.index("date").getAll(d));
+let askedPersist = false;
+function keepData() { if (!askedPersist && navigator.storage && navigator.storage.persist) { askedPersist = true; navigator.storage.persist().catch(() => {}); } }
+async function blobToB64(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer()); let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function b64ToBlob(b64, type) { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return new Blob([a], { type }); }
+async function saveOrShare(blob, name, title) {
+  const file = new File([blob], name, { type: blob.type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+// =================== 연습 세션 자동 기록 (일지에 자동으로 채워짐) ===================
+let session = null;
+async function saveSession() {
+  if (!session) return;
+  const mine = swings.filter(s => s.n >= session.firstN);
+  if (!mine.length) return;
+  const issues = {};
+  for (const s of mine) if (s.issue !== "좋음") issues[s.issue] = (issues[s.issue] || 0) + 1;
+  session.end = Date.now();
+  session.count = mine.length;
+  session.tempoSum = mine.reduce((a, s) => a + (s.m.tempo || 0), 0);
+  session.issues = issues;
+  const id = await dbPut("sessions", { ...session });
+  if (!session.id) session.id = id;
+}
+
+// =================== 사진 찍기 ===================
+const capCv = document.createElement("canvas"), capCtx = capCv.getContext("2d");
+async function canvasFrom(src, w, h, lm, skel) {
+  capCv.width = w; capCv.height = h;
+  withMirror(capCtx, w, () => {
+    capCtx.drawImage(src, 0, 0, w, h);
+    if (skel && lm) drawSkeleton(capCtx, lm, w, h, "#4ade80");
+  });
+  return new Promise(r => capCv.toBlob(r, "image/jpeg", 0.88));
+}
+async function savePhoto(blob, tag, memo) {
+  keepData();
+  return dbPut("photos", { date: today(), time: Date.now(), tag, memo: memo || "", blob });
+}
+function flash() { cv.classList.remove("flash"); void cv.offsetWidth; cv.classList.add("flash"); }
+
+let capBusy = false;
+$("capBtn").onclick = async () => {
+  if (!running) { status("먼저 ▶ 연습 시작을 눌러 카메라를 켜 주세요."); return; }
+  if (capBusy) return;
+  capBusy = true;
+  try {
+    const sec = +$("capTimer").value;
+    if (sec) speak(sec + "초 뒤에 찍습니다");
+    for (let i = sec; i > 0; i--) { hud("📸 " + i + "초 뒤 촬영"); await sleep(1000); }
+    const last = buf[buf.length - 1];
+    const blob = await canvasFrom(vid, vid.videoWidth, vid.videoHeight, last && last.lm, $("capSkel").checked);
+    await savePhoto(blob, $("capTag").value);
+    flash(); speak("찰칵"); hud("📸 저장됨");
+    status("📸 '" + $("capTag").value + "' 사진을 저장했어요. 📷 사진 탭에서 볼 수 있어요.");
+  } catch (e) { status("❌ 사진 저장 실패: " + e.message); }
+  finally { capBusy = false; }
+};
+
+$("capSwing").onclick = async () => {
+  if (!lastSwing) { status("아직 분석된 스윙이 없어요. 한 번 스윙한 뒤 눌러 주세요."); return; }
+  try {
+    let saved = 0;
+    for (const [name, frame] of Object.entries(lastSwing.keys)) {
+      const b = lastSwing.hi && lastSwing.hi[name];
+      const src = b || (lastSwing.seg.filter(x => x.bmp).reduce((a, x) => !a || Math.abs(x.t - frame.t) < Math.abs(a.t - frame.t) ? x : a, null) || {}).bmp;
+      if (!src) continue;
+      const blob = await canvasFrom(src, src.width, src.height, frame.lm, $("capSkel").checked);
+      await savePhoto(blob, "스윙 장면", "#" + lastSwing.n + " " + name + " · 템포 " + lastSwing.m.tempo + ":1");
+      saved++;
+    }
+    flash();
+    status(saved ? "⭐ 스윙 #" + lastSwing.n + "의 장면 " + saved + "장을 저장했어요." : "저장할 장면이 없어요.");
+  } catch (e) { status("❌ 저장 실패: " + e.message); }
+};
+
+// =================== 탭 ===================
+function showTab(t) {
+  for (const s of ["practice", "journal", "photos"]) $("tab-" + s).hidden = s !== t;
+  for (const b of document.querySelectorAll(".nav button")) b.className = b.dataset.tab === t ? "on" : "";
+  if (t === "journal") loadJournal($("jDate").value || today());
+  if (t === "photos") renderPhotos();
+  window.scrollTo(0, 0);
+}
+for (const b of document.querySelectorAll(".nav button")) b.onclick = () => showTab(b.dataset.tab);
+
+// =================== 사진 모아 보기 ===================
+let photoUrls = [], viewing = null;
+function thumb(p, onclick) {
+  const fig = document.createElement("figure");
+  const img = document.createElement("img");
+  const url = URL.createObjectURL(p.blob); photoUrls.push(url);
+  img.src = url; img.alt = p.tag; img.loading = "lazy";
+  const cap = document.createElement("figcaption"); cap.textContent = p.tag;
+  fig.append(img, cap); fig.onclick = onclick;
+  return fig;
+}
+async function renderPhotos() {
+  photoUrls.forEach(u => URL.revokeObjectURL(u)); photoUrls = [];
+  let list = [];
+  try { list = (await dbAll("photos")).sort((a, b) => b.time - a.time); } catch (e) { $("pUsage").textContent = "❌ 사진을 불러오지 못했어요: " + e.message; return; }
+  const sel = $("pDate"), keep = sel.value;
+  const dates = [...new Set(list.map(p => p.date))];
+  sel.innerHTML = '<option value="">전체</option>';
+  for (const d of dates) { const o = document.createElement("option"); o.value = d; o.textContent = d; sel.appendChild(o); }
+  sel.value = dates.includes(keep) ? keep : "";
+  const shown = list.filter(p => (!sel.value || p.date === sel.value) && (!$("pTag").value || p.tag === $("pTag").value));
+  const grid = $("pGrid"); grid.innerHTML = "";
+  for (const p of shown) grid.appendChild(thumb(p, () => openViewer(p)));
+  let usage = "";
+  try { const e = await navigator.storage.estimate(); usage = " · 사용 " + (e.usage / 1048576).toFixed(1) + "MB"; } catch (e) {}
+  $("pUsage").textContent = shown.length ? "사진 " + shown.length + "장" + usage : "아직 사진이 없어요. 연습 탭에서 📸 버튼으로 찍어 보세요.";
+}
+$("pDate").onchange = renderPhotos;
+$("pTag").onchange = renderPhotos;
+
+let delArmed = false;
+function openViewer(p) {
+  viewing = p; delArmed = false;
+  $("vDel").textContent = "🗑 삭제";
+  const url = URL.createObjectURL(p.blob); photoUrls.push(url);
+  $("vImg").src = url;
+  $("vInfo").textContent = p.date + " " + new Date(p.time).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) + " · " + p.tag;
+  $("vMemo").value = p.memo || "";
+  $("viewer").hidden = false;
+}
+function closeViewer() { $("viewer").hidden = true; viewing = null; }
+$("vClose").onclick = closeViewer;
+$("vSave").onclick = async () => { if (!viewing) return; viewing.memo = $("vMemo").value; await dbPut("photos", viewing); $("vInfo").textContent += " · 메모 저장됨"; };
+$("vShare").onclick = () => { if (viewing) saveOrShare(viewing.blob, "golf_" + viewing.date + "_" + viewing.id + ".jpg", "골프 사진"); };
+$("vDel").onclick = async () => {
+  if (!viewing) return;
+  if (!delArmed) { delArmed = true; $("vDel").textContent = "한 번 더 누르면 삭제"; return; }
+  await dbDel("photos", viewing.id);
+  closeViewer();
+  if (!$("tab-photos").hidden) renderPhotos(); else loadJournal($("jDate").value);
+};
+
+// =================== 골프 일지 ===================
+const J = ["jPlace", "jMood", "jMin", "jClubs", "jWhat", "jGood", "jFix", "jNext"];
+let jAI = "";
+$("jDate").value = today();
+async function loadJournal(date) {
+  $("jDate").value = date; $("jMsg").textContent = "";
+  let e = {};
+  try { e = (await dbGet("journal", date)) || {}; } catch (err) { $("jMsg").textContent = "❌ 일지를 불러오지 못했어요: " + err.message; }
+  $("jPlace").value = e.place || "연습장"; $("jMood").value = e.mood || "3"; $("jMin").value = e.min || "";
+  $("jClubs").value = e.clubs || ""; $("jWhat").value = e.what || ""; $("jGood").value = e.good || "";
+  $("jFix").value = e.fix || ""; $("jNext").value = e.next || "";
+  jAI = e.ai || ""; $("jAIText").hidden = !jAI; $("jAIText").textContent = jAI ? "🤖 " + jAI : "";
+  await renderAuto(date);
+  await renderJPhotos(date);
+  await renderJList();
+}
+async function dayStats(date) {
+  let ss = [];
+  try { ss = await dbByDate("sessions", date); } catch (e) {}
+  const count = ss.reduce((a, s) => a + (s.count || 0), 0);
+  const tempo = count ? ss.reduce((a, s) => a + (s.tempoSum || 0), 0) / count : 0;
+  const minutes = Math.round(ss.reduce((a, s) => a + Math.max(0, (s.end || 0) - (s.start || 0)), 0) / 60000);
+  const issues = {};
+  for (const s of ss) for (const [k, v] of Object.entries(s.issues || {})) issues[k] = (issues[k] || 0) + v;
+  const top = Object.entries(issues).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  return { count, tempo, minutes, top };
+}
+async function renderAuto(date) {
+  const st = await dayStats(date);
+  if (!st.count) { $("jAuto").textContent = "이날 골프 코치로 연습한 기록이 없어요. (직접 적어도 됩니다)"; return st; }
+  $("jAuto").textContent =
+    "📊 자동 기록\n" +
+    "스윙 " + st.count + "번 · 평균 템포 " + st.tempo.toFixed(1) + ":1 · 약 " + st.minutes + "분\n" +
+    (st.top.length ? "자주 지적된 점:\n" + st.top.map(([k, v]) => "· " + k + " (" + v + "번)").join("\n") : "지적 없이 좋은 스윙이 많았어요 👍");
+  if (!$("jMin").value && st.minutes) $("jMin").value = st.minutes;
+  if (!$("jFix").value && st.top.length) $("jFix").placeholder = "예: " + st.top[0][0];
+  return st;
+}
+async function renderJPhotos(date) {
+  const box = $("jPhotos"); box.innerHTML = "";
+  let ps = [];
+  try { ps = (await dbByDate("photos", date)).sort((a, b) => a.time - b.time); } catch (e) {}
+  if (!ps.length) { box.innerHTML = '<div style="grid-column:1/-1;font-size:13px;color:#888">이날 찍은 사진이 없어요.</div>'; return; }
+  for (const p of ps) box.appendChild(thumb(p, () => openViewer(p)));
+}
+async function renderJList() {
+  let list = [];
+  try { list = (await dbAll("journal")).sort((a, b) => b.date.localeCompare(a.date)); } catch (e) {}
+  const box = $("jList"); box.innerHTML = "";
+  if (!list.length) { box.innerHTML = '<div style="font-size:13px;color:#888">아직 저장한 일지가 없어요.</div>'; return; }
+  const moods = { 5: "😄", 4: "🙂", 3: "😐", 2: "😕", 1: "😫" };
+  for (const e of list) {
+    const row = document.createElement("div"); row.className = "jrow";
+    const b = document.createElement("b"); b.textContent = e.date + " · " + (e.place || "") + " " + (moods[e.mood] || "");
+    const sub = document.createElement("div"); sub.style.color = "#aaa";
+    sub.textContent = (e.auto && e.auto.count ? "스윙 " + e.auto.count + "번 · " : "") + (e.next ? "다음 목표: " + e.next : (e.what || "")).slice(0, 80);
+    row.append(b, sub);
+    row.onclick = () => { loadJournal(e.date); window.scrollTo(0, 0); };
+    box.appendChild(row);
+  }
+}
+$("jDate").onchange = () => loadJournal($("jDate").value || today());
+$("jSave").onclick = async () => {
+  try {
+    keepData();
+    const date = $("jDate").value || today();
+    const st = await dayStats(date);
+    const e = { date, updated: Date.now(), ai: jAI,
+      auto: { count: st.count, tempo: +st.tempo.toFixed(1), top: st.top.map(x => x[0]) } };
+    e.place = $("jPlace").value; e.mood = $("jMood").value; e.min = $("jMin").value; e.clubs = $("jClubs").value;
+    e.what = $("jWhat").value; e.good = $("jGood").value; e.fix = $("jFix").value; e.next = $("jNext").value;
+    await dbPut("journal", e);
+    $("jMsg").textContent = "💾 " + date + " 일지를 저장했어요.";
+    renderJList();
+  } catch (err) { $("jMsg").textContent = "❌ 저장 실패: " + err.message; }
+};
+$("jAI").onclick = async () => {
+  const key = $("key").value.trim();
+  if (!key) { $("jMsg").textContent = "AI 코멘트를 쓰려면 연습 탭 설정에서 Gemini API 키를 넣으세요."; return; }
+  $("jMsg").textContent = "🤖 AI가 일지를 읽는 중...";
+  try {
+    const date = $("jDate").value || today();
+    const st = await dayStats(date);
+    let recent = [];
+    try { recent = (await dbAll("journal")).filter(x => x.date < date).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5)
+      .map(x => ({ date: x.date, fix: x.fix, next: x.next, swings: x.auto && x.auto.count, tempo: x.auto && x.auto.tempo })); } catch (e) {}
+    const prompt =
+      "당신은 친절한 골프 레슨 프로입니다. 아래는 골퍼가 쓴 오늘의 골프 일지와 자동 측정 기록, 최근 일지 요약입니다.\n" +
+      "오늘 잘한 점을 한 가지 칭찬하고, 가장 중요한 연습 과제 하나와 다음 연습 때 해 볼 구체적인 연습 방법(드릴) 하나를 알려 주세요.\n" +
+      "규칙: 한국어로 4문장 이내, 일지에 없는 사실은 지어내지 마세요.\n" +
+      "오늘 일지: " + JSON.stringify({ date, place: $("jPlace").value, mood: $("jMood").value, minutes: $("jMin").value, clubs: $("jClubs").value,
+        what: $("jWhat").value, good: $("jGood").value, fix: $("jFix").value, next: $("jNext").value }) + "\n" +
+      "자동 기록: " + JSON.stringify({ swings: st.count, avg_tempo: +st.tempo.toFixed(1), frequent_issues: st.top }) + "\n" +
+      "최근 일지: " + JSON.stringify(recent);
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + cleanModel() + ":generateContent", {
+      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 2048 } })
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error ? j.error.message : "HTTP " + r.status);
+    const text = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map(p => p.text || "").join("").trim();
+    if (!text) throw new Error("빈 응답");
+    jAI = text; $("jAIText").hidden = false; $("jAIText").textContent = "🤖 " + text;
+    $("jMsg").textContent = "'💾 일지 저장'을 누르면 AI 코멘트도 함께 저장돼요.";
+  } catch (e) { $("jMsg").textContent = "❌ AI 코멘트 실패: " + e.message; }
+};
+
+// ---- 백업 / 복원 ----
+async function backup(withPhotos) {
+  try {
+    $("jMsg").textContent = "백업 파일을 만드는 중...";
+    const data = { app: "golfcoach", version: 1, made: new Date().toISOString(),
+      journal: await dbAll("journal"), sessions: await dbAll("sessions"), photos: [] };
+    if (withPhotos) for (const p of await dbAll("photos")) data.photos.push({ date: p.date, time: p.time, tag: p.tag, memo: p.memo, jpg: await blobToB64(p.blob) });
+    const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+    await saveOrShare(blob, "golf_backup_" + today() + ".json", "골프 일지 백업");
+    $("jMsg").textContent = "백업 파일을 만들었어요 (" + (blob.size / 1048576).toFixed(1) + "MB).";
+  } catch (e) { $("jMsg").textContent = "❌ 백업 실패: " + e.message; }
+}
+$("bkJ").onclick = () => backup(false);
+$("bkAll").onclick = () => backup(true);
+$("bkIn").onchange = async () => {
+  const f = $("bkIn").files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (data.app !== "golfcoach") throw new Error("골프 코치 백업 파일이 아니에요");
+    let nj = 0, np = 0;
+    for (const e of data.journal || []) { await dbPut("journal", e); nj++; }
+    for (const s of data.sessions || []) { const { id, ...rest } = s; await dbPut("sessions", rest); }
+    for (const p of data.photos || []) { await dbPut("photos", { date: p.date, time: p.time, tag: p.tag, memo: p.memo, blob: b64ToBlob(p.jpg, "image/jpeg") }); np++; }
+    $("jMsg").textContent = "복원 완료: 일지 " + nj + "개, 사진 " + np + "장";
+    loadJournal($("jDate").value || today());
+  } catch (e) { $("jMsg").textContent = "❌ 복원 실패: " + e.message; }
+  $("bkIn").value = "";
 };
 
 // ---- 카메라 켜기 (앞/뒤 전환에도 사용) ----
@@ -509,6 +952,7 @@ async function start() {
     await openCamera();
     try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
     running = true; resetSwing();
+    session = { date: today(), start: Date.now(), end: Date.now(), firstN: swings.length + 1 };
     $("btn").textContent = "■ 연습 끝"; $("btn").className = "stop";
     status("어드레스 자세를 잡고 잠깐 멈추면 스윙을 자동으로 인식합니다.");
     speak("연습을 시작합니다. 어드레스 자세를 잡아 주세요.");
@@ -525,6 +969,8 @@ async function start() {
 }
 
 function stop() {
+  if (running && session) { saveSession().catch(() => {}); }
+  session = null;
   running = false;
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
