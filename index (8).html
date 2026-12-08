@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 골프 코치</title>
+<meta name="description" content="폰 카메라로 골프 스윙을 자동 인식하고, 자세를 분석해 음성으로 코칭하는 무료 웹앱">
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;padding:12px;background:#111;color:#eee}
+  h1{font-size:20px;margin:0 0 8px}
+  label{display:block;font-size:13px;color:#aaa;margin:8px 0 4px}
+  select,input{width:100%;box-sizing:border-box;padding:9px;font-size:16px;border-radius:8px;border:1px solid #444;background:#222;color:#eee}
+  .row{display:flex;gap:8px}.row>*{flex:1}
+  button{width:100%;padding:13px;font-size:17px;border:0;border-radius:10px;color:#fff;background:#2563eb;margin-top:10px}
+  button.stop{background:#dc2626} button.sub{background:#374151;font-size:15px}
+  #stage{position:relative;margin-top:10px}
+  canvas{width:100%;border-radius:10px;background:#000;display:block}
+  #hud{position:absolute;left:8px;top:8px;right:8px;font-size:15px;background:rgba(0,0,0,.6);padding:5px 8px;border-radius:6px}
+  #status{margin-top:8px;color:#facc15;font-size:14px;white-space:pre-wrap}
+  #coach{margin-top:8px;font-size:16px;line-height:1.55;background:#1b1b1b;padding:10px;border-radius:8px;white-space:pre-wrap;min-height:24px}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+  td,th{border-bottom:1px solid #333;padding:5px 4px;text-align:left;vertical-align:top}
+  details{margin-top:8px;color:#aaa}
+  a{color:#93c5fd}
+</style>
+</head>
+<body>
+<h1>⛳ AI 골프 코치</h1>
+
+<div class="row">
+  <div><label>촬영 방향</label>
+    <select id="view"><option value="face">정면 (마주 보기)</option><option value="dtl">측면 (타깃 반대쪽 뒤)</option></select></div>
+  <div><label>손잡이</label>
+    <select id="hand"><option value="R">오른손잡이</option><option value="L">왼손잡이</option></select></div>
+</div>
+<div class="row">
+  <div><label>카메라</label>
+    <select id="cam"><option value="environment">뒤쪽 카메라</option><option value="user">앞쪽 카메라 (화면 보며 연습)</option></select></div>
+  <div><label>화면 좌우 반전</label>
+    <select id="mirror"><option value="auto">자동 (앞쪽일 때 거울처럼)</option><option value="1">항상 반전</option><option value="0">반전 안 함</option></select></div>
+</div>
+<div class="row">
+  <div><label>AI 종합 코칭</label>
+    <select id="aiEvery"><option value="0">끄기 (즉시 음성만)</option><option value="1">매 스윙</option><option value="5" selected>5번마다</option><option value="10">10번마다</option></select></div>
+  <div><label>음성 안내</label>
+    <select id="voice"><option value="1">켜기</option><option value="0">끄기</option></select></div>
+</div>
+
+<details>
+  <summary>설정 (API 키, 모델)</summary>
+  <p style="font-size:13px;line-height:1.5;margin:8px 0 0;color:#bbb">
+    AI 종합 코칭과 질문 기능에는 본인의 <b>Gemini API 키</b>가 필요합니다.
+    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">여기</a>에서 구글 계정으로 무료 발급받으세요.
+    키는 <b>이 폰의 브라우저에만</b> 저장되고, 구글 서버로만 전송됩니다. 키 없이도 즉시 음성 코칭은 동작합니다.</p>
+  <label>Gemini API 키</label>
+  <input id="key" type="password" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <label>분석 모델</label>
+  <input id="model" value="gemini-3.8-flash" autocapitalize="off" autocorrect="off" spellcheck="false">
+</details>
+
+<button id="btn">▶ 연습 시작</button>
+<div id="stage"><canvas id="cv" width="720" height="1280"></canvas><div id="hud">대기 중</div></div>
+<div id="status">폰을 삼각대에 세우고, 머리부터 발끝까지 화면에 들어오게 2~3m 떨어져 서세요.</div>
+<div class="row">
+  <button class="sub" id="replay">⏪ 마지막 스윙 느리게 보기</button>
+  <button class="sub" id="ask">🎤 코치에게 질문</button>
+</div>
+<div id="coach"></div>
+<table><thead><tr><th>#</th><th>템포</th><th>지적 사항</th></tr></thead><tbody id="log"></tbody></table>
+<details style="font-size:13px;color:#999;line-height:1.6">
+  <summary>사용법과 개인정보 안내</summary>
+  <p><b>사용법</b><br>
+  1. 폰을 삼각대에 세우고 2~3m 떨어져, 머리부터 발끝까지 화면에 들어오게 섭니다.<br>
+  2. 정면은 가슴 높이에서 마주 보게, 측면은 타깃 반대쪽 뒤에서 찍습니다.<br>
+  3. ▶ 연습 시작 → 어드레스 자세로 잠깐 멈추면 스윙을 자동으로 인식합니다.<br>
+  4. 스윙이 끝나면 가장 큰 문제 하나를 음성으로 알려 줍니다. 이어폰을 쓰면 편합니다.<br>
+  5. 오래 연습할 때는 보조배터리를 연결하세요.</p>
+  <p><b>개인정보</b><br>
+  스윙 영상은 이 폰 안에서만 분석되고 어디에도 저장·업로드되지 않습니다.
+  AI 종합 코칭이나 질문을 쓸 때만 마지막 스윙의 핵심 장면 사진 4장과 측정값이 본인의 API 키로 구글 Gemini에 전송됩니다.
+  무료 API 요금제에서는 전송 내용이 구글 서비스 개선에 쓰일 수 있습니다.</p>
+</details>
+<p style="font-size:13px;color:#888;line-height:1.5">측정과 AI 코칭은 참고용입니다. 통증이 있거나 큰 자세 변경은 레슨 프로와 상의하세요.</p>
+<video id="vid" playsinline muted style="display:none"></video>
+
+<script>
+  // 어떤 오류든 화면에 보이게
+  window.addEventListener("error", e => {
+    document.getElementById("status").textContent = "❌ 오류: " + (e.message || e.type);
+  });
+  window.addEventListener("unhandledrejection", e => {
+    document.getElementById("status").textContent = "❌ 오류: " + (e.reason && e.reason.message || e.reason);
+  });
+</script>
+<script type="module">
+// 자세 인식 AI 모듈은 "시작"을 누를 때 불러옴 (인터넷이 안 돼도 화면은 동작하도록)
+const MP_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+let PoseLandmarker = null, FilesetResolver = null;
+
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d"), vid = $("vid");
+const status = t => { $("status").textContent = t; };
+const hud = t => { $("hud").textContent = t; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---- 설정 저장 ----
+for (const id of ["view", "hand", "aiEvery", "voice", "model", "cam", "mirror"]) {
+  try { const v = localStorage.getItem("golf_" + id); if (v) $(id).value = v; } catch (e) {}
+  $(id).addEventListener("change", () => { try { localStorage.setItem("golf_" + id, $(id).value); } catch (e) {} });
+}
+try { const k = localStorage.getItem("gc_key"); if (k) $("key").value = k; } catch (e) {}
+$("key").addEventListener("change", () => { try { localStorage.setItem("gc_key", $("key").value.trim()); } catch (e) {} });
+
+// ---- 자세 인식 관절 번호 (MediaPipe Pose) ----
+const NOSE = 0, LS = 11, RS = 12, LE = 13, RE = 14, LW = 15, RW = 16, LH = 23, RH = 24, LK = 25, RK = 26, LA = 27, RA = 28;
+const BONES = [[LS, RS], [LS, LE], [LE, LW], [RS, RE], [RE, RW], [LS, LH], [RS, RH], [LH, RH], [LH, LK], [LK, LA], [RH, RK], [RK, RA]];
+const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+let landmarker = null, running = false, stream = null, wakeLock = null, replaying = false;
+let buf = [];                 // 최근 5초 프레임 {t, lm, g, bmp, speed}
+const BUF_MS = 5000;
+let BW = 240, BH = 427, frameNo = 0;
+const snapCv = document.createElement("canvas"), snapCtx = snapCv.getContext("2d");
+let state = "idle", stillSince = 0, addr = null, startF = null, topF = null, impactF = null, finishF = null, prevF = null;
+let swings = [], sinceAI = 0, lastSwing = null;
+
+// ---- 그리기 ----
+function drawSkeleton(c, lm, W, H, color) {
+  c.lineWidth = Math.max(3, W / 200); c.strokeStyle = color; c.fillStyle = color;
+  for (const [a, b] of BONES) {
+    if (lm[a].v < 0.3 || lm[b].v < 0.3) continue;
+    c.beginPath(); c.moveTo(lm[a].x * W, lm[a].y * H); c.lineTo(lm[b].x * W, lm[b].y * H); c.stroke();
+  }
+  for (const i of [NOSE, LS, RS, LE, RE, LW, RW, LH, RH, LK, RK, LA, RA]) {
+    if (lm[i].v < 0.3) continue;
+    c.beginPath(); c.arc(lm[i].x * W, lm[i].y * H, Math.max(4, W / 120), 0, 7); c.fill();
+  }
+}
+
+// ---- 화면 좌우 반전 (보이는 화면만 반전, 분석은 원래 영상 기준) ----
+function mirrored() {
+  const m = $("mirror").value;
+  return m === "1" || (m === "auto" && $("cam").value === "user");
+}
+function withMirror(c, W, fn) {
+  if (mirrored()) { c.save(); c.setTransform(-1, 0, 0, 1, W, 0); fn(); c.restore(); } else fn();
+}
+
+// ---- 측정용 좌표 (픽셀 단위) ----
+function geo(lm) {
+  const W = cv.width, H = cv.height;
+  const P = i => ({ x: lm[i].x * W, y: lm[i].y * H, v: lm[i].v });
+  const ls = P(LS), rs = P(RS), lh = P(LH), rh = P(RH);
+  const sh = mid(ls, rs), hip = mid(lh, rh);
+  return {
+    nose: P(NOSE), ls, rs, lh, rh, sh, hip, la: P(LA), ra: P(RA),
+    hands: mid(P(LW), P(RW)),
+    sw: Math.max(dist(ls, rs), 1),
+    torso: Math.max(dist(sh, hip), 1),          // 몸통 길이 = 측정 기준 단위
+    vis: Math.min(ls.v, rs.v, lh.v, rh.v)
+  };
+}
+
+// ---- 음성 ----
+function speak(text) {
+  if ($("voice").value !== "1" || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = "ko-KR"; u.rate = 1.05;
+  speechSynthesis.speak(u);
+}
+const coachText = t => { $("coach").textContent = t; };
+
+// ---- 메인 루프: 카메라 → 자세 인식 → 스윙 추적 ----
+async function loop() {
+  if (!running) return;
+  if (vid.readyState >= 2) {
+    const t = performance.now();
+    const res = landmarker.detectForVideo(vid, t);
+    const raw = res.landmarks && res.landmarks[0];
+    const lm = raw ? raw.map(p => ({ x: p.x, y: p.y, v: p.visibility ?? 1 })) : null;
+    if (!replaying) {
+      withMirror(ctx, cv.width, () => {
+        ctx.drawImage(vid, 0, 0, cv.width, cv.height);
+        if (lm) drawSkeleton(ctx, lm, cv.width, cv.height, state === "idle" ? "#9ca3af" : "#4ade80");
+      });
+    }
+    let bmp = null;
+    if (frameNo++ % 2 === 0) {          // 느리게 보기용 작은 사진 (2장에 1장)
+      try {
+        snapCv.width = BW; snapCv.height = BH;
+        snapCtx.drawImage(vid, 0, 0, BW, BH);
+        bmp = await createImageBitmap(snapCv);
+      } catch (e) {}
+    }
+    buf.push({ t, lm, bmp });
+    while (buf.length && t - buf[0].t > BUF_MS) {
+      const o = buf.shift();
+      if (o.bmp && !o.keep) o.bmp.close();
+    }
+    if (lm) track(t); else { hud("사람이 안 보여요 · 전신이 나오게 서 주세요"); prevF = null; }
+  }
+  requestAnimationFrame(loop);
+}
+
+// ---- 스윙 단계 추적: 어드레스 → 백스윙 → 탑 → 다운스윙 → 임팩트 → 피니시 ----
+function resetSwing(msg) {
+  state = "idle"; stillSince = 0; addr = startF = topF = impactF = finishF = null;
+  if (msg) hud(msg);
+}
+
+function track(t) {
+  const f = buf[buf.length - 1];
+  const g = geo(f.lm); f.g = g;
+  if (g.vis < 0.4) { hud("어깨·골반이 잘 안 보여요 · 위치를 조정하세요"); return; }
+  const T = g.torso;
+  f.speed = prevF && prevF.g ? dist(g.hands, prevF.g.hands) / T / Math.max(0.001, (t - prevF.t) / 1000) : 0;
+  prevF = f;
+  const handsLow = g.hands.y > g.sh.y + 0.3 * T;       // 손이 어깨보다 충분히 아래
+
+  switch (state) {
+    case "idle":
+      if (handsLow && f.speed < 0.6) {
+        if (!stillSince) stillSince = t;
+        if (t - stillSince > 500) { state = "address"; addr = f; hud("✔ 어드레스 인식 · 스윙하세요"); }
+      } else stillSince = 0;
+      if (state === "idle") hud("어드레스 자세로 잠깐 멈춰 주세요");
+      break;
+
+    case "address":
+      if (handsLow && f.speed < 0.6) { addr = f; break; }          // 가만히 있는 동안 계속 갱신
+      if (dist(g.hands, addr.g.hands) / T > 0.3) {
+        // 실제로 움직이기 시작한 순간을 거슬러 올라가 찾기 (템포 정확도)
+        startF = f;
+        for (let i = buf.length - 1; i >= 0; i--) {
+          const b = buf[i];
+          if (!b.g || b.t < addr.t) break;
+          if (dist(b.g.hands, addr.g.hands) / T < 0.06) { startF = b; break; }
+          startF = b;
+        }
+        topF = f; state = "back"; hud("백스윙...");
+      }
+      break;
+
+    case "back":
+      if (g.hands.y < topF.g.hands.y) topF = f;
+      const wentHigh = topF.g.hands.y < g.sh.y + 0.2 * T;
+      if (wentHigh && g.hands.y > topF.g.hands.y + 0.3 * T) { state = "down"; break; }   // 탑에서 내려오기 시작
+      if (!wentHigh && t - startF.t > 300 && g.hands.y > addr.g.hands.y - 0.1 * T) { state = "address"; break; } // 왜글
+      if (t - startF.t > 3000) resetSwing("스윙이 감지되지 않았어요 · 다시 어드레스");
+      break;
+
+    case "down":
+      if (g.hands.y >= addr.g.hands.y - 0.15 * T) { impactF = f; finishF = f; state = "follow"; hud("임팩트!"); break; }
+      if (t - topF.t > 1500) resetSwing("다운스윙이 감지되지 않았어요");
+      break;
+
+    case "follow":
+      if (g.hands.y < finishF.g.hands.y) finishF = f;
+      if (t - impactF.t > 1200) analyze();
+      break;
+  }
+}
+
+// ---- 분석 ----
+function analyze() {
+  const A = addr, B = startF, P = topF, I = impactF, F = finishF;
+  const T = A.g.torso;
+  const R = $("hand").value === "R";
+  const face = $("view").value === "face";
+  const back = (P.t - B.t) / 1000, down = Math.max(0.01, (I.t - P.t) / 1000);
+  const tempo = back / down;
+  const m = { backswing_s: +back.toFixed(2), downswing_s: +down.toFixed(2), tempo: +tempo.toFixed(1) };
+  const issues = [];
+
+  if (face) {
+    // 정면: 뒤쪽(백스윙 방향)을 어깨 위치로 판단 (카메라가 좌우 반전돼도 정확)
+    const trail = Math.sign(R ? (A.g.rs.x - A.g.ls.x) : (A.g.ls.x - A.g.rs.x)) || (R ? -1 : 1);
+    const headTop = (P.g.nose.x - A.g.nose.x) / T * trail;
+    const headImp = (I.g.nose.x - A.g.nose.x) / T * trail;
+    const hipTop = (P.g.hip.x - A.g.hip.x) / T * trail;
+    const swRatio = P.g.sw / A.g.sw;
+    const leadX = R ? F.g.la.x : F.g.ra.x, trailX = R ? F.g.ra.x : F.g.la.x;
+    const span = leadX - trailX;
+    const weight = Math.abs(span) > 5 ? (F.g.hip.x - trailX) / span : null;
+    Object.assign(m, {
+      head_shift_top: +headTop.toFixed(2), head_shift_impact: +headImp.toFixed(2),
+      hip_sway_top: +hipTop.toFixed(2), shoulder_width_ratio_top: +swRatio.toFixed(2),
+      finish_weight_on_lead: weight === null ? null : +weight.toFixed(2)
+    });
+    if (headTop > 0.25) issues.push({ s: headTop / 0.25, msg: "백스윙 때 머리가 뒤로 밀렸어요. 머리를 공 위에 두세요." });
+    if (hipTop > 0.2) issues.push({ s: hipTop / 0.2, msg: "골반이 옆으로 밀렸어요. 제자리에서 돈다는 느낌으로 하세요." });
+    if (swRatio > 0.8) issues.push({ s: 1 + (swRatio - 0.8) / 0.1, msg: "어깨 회전이 부족해요. 앞쪽 어깨가 턱 밑까지 오게 더 돌려 보세요." });
+    if (weight !== null && weight < 0.6) issues.push({ s: 1 + (0.6 - weight) / 0.15, msg: "피니시에서 체중이 앞발로 덜 넘어갔어요. 앞발로 서서 끝내세요." });
+    if (headImp < -0.3) issues.push({ s: -headImp / 0.3, msg: "임팩트 때 머리가 타깃 쪽으로 따라 나갔어요." });
+  } else {
+    // 측면: 척추 기울기(세로선 대비 각도)와 머리 높이
+    const spine = g => Math.atan2(Math.abs(g.sh.x - g.hip.x), g.hip.y - g.sh.y) * 180 / Math.PI;
+    const sA = spine(A.g), sI = spine(I.g);
+    const headRise = (A.g.nose.y - I.g.nose.y) / T;
+    Object.assign(m, { spine_addr: Math.round(sA), spine_impact: Math.round(sI), head_rise_impact: +headRise.toFixed(2) });
+    if (sA - sI > 8) issues.push({ s: (sA - sI) / 8, msg: "임팩트 때 상체가 일어났어요. 숙인 각도를 끝까지 유지하세요." });
+    if (headRise > 0.15) issues.push({ s: headRise / 0.15, msg: "임팩트 때 머리가 들렸어요. 공을 끝까지 보세요." });
+    if (headRise < -0.15) issues.push({ s: -headRise / 0.15, msg: "임팩트 때 머리가 내려갔어요. 높이를 유지하세요." });
+    if (sA < 20) issues.push({ s: 1.1, msg: "어드레스 때 상체를 조금 더 숙여 보세요." });
+  }
+  if (tempo < 2.2) issues.push({ s: 1 + (2.2 - tempo) / 0.4, msg: `템포가 ${tempo.toFixed(1)} 대 1로 급해요. 백스윙을 조금 천천히 하세요.` });
+  if (tempo > 4.2) issues.push({ s: 1 + (tempo - 4.2) / 0.5, msg: `템포가 ${tempo.toFixed(1)} 대 1이에요. 다운스윙을 좀 더 과감하게 하세요.` });
+  issues.sort((a, b) => b.s - a.s);
+
+  const n = swings.length + 1;
+  const main = issues[0] ? issues[0].msg : `좋아요! 템포 ${tempo.toFixed(1)} 대 1, 큰 문제 없어요.`;
+  speak(main);
+  coachText(`#${n} ${main}`);
+
+  // 느리게 보기·AI 분석용 프레임 보관
+  if (lastSwing) releaseSwing(lastSwing);
+  const seg = buf.filter(x => x.t >= A.t - 200 && x.t <= F.t + 500);
+  seg.forEach(x => { if (x.bmp) x.keep = true; });
+  lastSwing = { n, seg, keys: { "어드레스": A, "백스윙 탑": P, "임팩트": I, "피니시": F }, m, issues };
+
+  swings.push({ n, m, issue: issues[0] ? issues[0].msg : "좋음" });
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td>${n}</td><td>${tempo.toFixed(1)}:1</td><td></td>`;
+  tr.lastChild.textContent = issues[0] ? issues[0].msg : "좋음 👍";
+  $("log").prepend(tr);
+
+  resetSwing("분석 완료 · 다음 스윙 준비");
+  const every = +$("aiEvery").value;
+  if (every && ++sinceAI >= every) { sinceAI = 0; aiCoach(); }
+}
+
+function releaseSwing(sw) {
+  for (const x of sw.seg) {
+    x.keep = false;
+    if (x.bmp && !buf.includes(x)) { x.bmp.close(); x.bmp = null; }
+  }
+}
+
+// 핵심 장면을 골격 선과 함께 JPEG 로 만들기
+async function keyJpeg(sw, frame) {
+  const cands = sw.seg.filter(x => x.bmp);
+  if (!cands.length) return null;
+  const best = cands.reduce((a, b) => Math.abs(b.t - frame.t) < Math.abs(a.t - frame.t) ? b : a);
+  const c = document.createElement("canvas"); c.width = BW * 2; c.height = BH * 2;
+  const g = c.getContext("2d");
+  g.drawImage(best.bmp, 0, 0, c.width, c.height);
+  if (best.lm) drawSkeleton(g, best.lm, c.width, c.height, "#4ade80");
+  const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.8));
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+// ---- Gemini 종합 코칭 / 질문 답변 ----
+function cleanModel() {
+  let m = ($("model").value || "").replace(/\s+/g, "").toLowerCase().replace(/^models\//, "");
+  if (!/^[a-z0-9][a-z0-9.\-]*$/.test(m)) m = "gemini-3.8-flash";
+  return m;
+}
+
+let aiBusy = false;
+async function aiCoach(question) {
+  const key = $("key").value.trim();
+  if (!key) { coachText("AI 코칭을 쓰려면 설정에서 Gemini API 키를 넣으세요."); $("key").closest("details").open = true; return; }
+  if (!lastSwing) { coachText("먼저 스윙을 한 번 해 주세요."); return; }
+  if (aiBusy) return;
+  aiBusy = true;
+  status("🤖 AI 코치가 분석 중...");
+  try {
+    const R = $("hand").value === "R" ? "오른손잡이" : "왼손잡이";
+    const V = $("view").value === "face" ? "정면(골퍼를 마주 보는 방향)" : "측면(타깃 반대쪽 뒤)";
+    const recent = swings.slice(-10).map(s => ({ n: s.n, ...s.m, main_issue: s.issue }));
+    const prompt =
+      `당신은 친절하고 정확한 골프 레슨 프로입니다. ${R} 골퍼를 ${V}에서 촬영했습니다.\n` +
+      `아래는 최근 스윙들의 측정값(JSON)과 마지막 스윙의 어드레스, 백스윙 탑, 임팩트, 피니시 사진입니다. 사진의 초록 선은 자세 인식 AI가 찾은 관절입니다.\n` +
+      `측정값 설명: tempo=백스윙 시간/다운스윙 시간(이상적 약 3), head_shift_top=백스윙 때 머리가 뒤쪽으로 이동한 정도(몸통 길이 대비, 0.25 이상 큼), ` +
+      `hip_sway_top=골반 옆 이동(0.2 이상 큼), shoulder_width_ratio_top=탑에서 보이는 어깨 폭 비율(작을수록 많이 회전, 0.8 이상이면 회전 부족), ` +
+      `finish_weight_on_lead=피니시 때 골반이 앞발 쪽에 있는 정도(0.6 미만이면 부족), spine_addr/spine_impact=척추 기울기(도), head_rise_impact=임팩트 때 머리가 올라간 정도.\n` +
+      (question ? `골퍼의 질문: "${question}" 이 질문에 답하세요.\n`
+                : `가장 중요한 교정점 1~2가지와, 다음 스윙에서 떠올릴 느낌 하나를 알려 주세요. 최근 스윙들이 좋아지거나 나빠진 흐름이 보이면 한마디 덧붙이세요.\n`) +
+      `규칙: 한국어로, 이어폰으로 듣기 좋게 4문장 이내로 짧게. 숫자는 꼭 필요할 때만. 사진이나 측정값으로 확실히 알 수 없는 것은 추측하지 말고 모른다고 하세요. ` +
+      `클럽 페이스 방향이나 공의 구질처럼 이 영상으로 판단하기 어려운 것은 단정하지 마세요.\n` +
+      `측정값: ${JSON.stringify(recent)}`;
+    const parts = [{ text: prompt }];
+    for (const [name, frame] of Object.entries(lastSwing.keys)) {
+      const b64 = await keyJpeg(lastSwing, frame);
+      if (b64) parts.push({ text: name + " 장면:" }, { inline_data: { mime_type: "image/jpeg", data: b64 } });
+    }
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${cleanModel()}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { maxOutputTokens: 2048 } })
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error ? j.error.message : ("HTTP " + r.status));
+    const text = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || [])
+      .map(p => p.text || "").join("").trim();
+    if (!text) throw new Error("빈 응답");
+    coachText("🤖 " + text);
+    speak(text);
+    status("");
+  } catch (e) {
+    status("❌ AI 코칭 실패: " + e.message);
+  } finally {
+    aiBusy = false;
+  }
+}
+
+// ---- 마지막 스윙 느리게 보기 ----
+$("replay").onclick = async () => {
+  if (!lastSwing) { status("아직 분석된 스윙이 없어요"); return; }
+  if (replaying) return;
+  replaying = true;
+  const frames = lastSwing.seg.filter(x => x.bmp);
+  const keyTimes = Object.entries(lastSwing.keys).map(([k, f]) => [k, f.t]);
+  for (const x of frames) {
+    withMirror(ctx, cv.width, () => {
+      ctx.drawImage(x.bmp, 0, 0, cv.width, cv.height);
+      if (x.lm) drawSkeleton(ctx, x.lm, cv.width, cv.height, "#facc15");
+    });
+    const near = keyTimes.find(([, kt]) => Math.abs(kt - x.t) < 60);
+    hud("⏪ 느리게 보기" + (near ? " · " + near[0] : ""));
+    await sleep(near ? 600 : 180);
+  }
+  replaying = false;
+};
+
+// ---- 코치에게 말로 질문 ----
+$("ask").onclick = () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { const q = window.prompt("코치에게 질문하세요"); if (q) aiCoach(q); return; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  const rec = new SR();
+  rec.lang = "ko-KR"; rec.interimResults = false;
+  rec.onresult = e => { const q = e.results[0][0].transcript; coachText("🙂 " + q); aiCoach(q); };
+  rec.onerror = e => status("음성 인식 실패: " + e.error);
+  rec.onend = () => { if ($("status").textContent.startsWith("🎤")) status(""); };
+  status("🎤 질문하세요... (예: 왜 자꾸 슬라이스가 나?)");
+  rec.start();
+};
+
+// ---- 카메라 켜기 (앞/뒤 전환에도 사용) ----
+async function openCamera() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  const facing = $("cam").value;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { exact: facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } },
+      audio: false
+    });
+  } catch (e) {
+    if (e.name === "NotAllowedError") throw e;
+    // 정확히 맞는 카메라가 없으면 가까운 것으로
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false
+    });
+  }
+  vid.srcObject = stream;
+  await vid.play();
+  for (let i = 0; i < 50 && !vid.videoWidth; i++) await sleep(100);   // 영상 크기가 정해질 때까지 대기
+  if (!vid.videoWidth) throw new Error("카메라 영상이 들어오지 않아요. 다른 앱이 카메라를 쓰고 있는지 확인하세요.");
+  cv.width = vid.videoWidth; cv.height = vid.videoHeight;
+  BW = 240; BH = Math.round(240 * cv.height / cv.width);
+  prevF = null; resetSwing();
+}
+
+// 연습 중에 카메라를 바꾸면 바로 전환
+$("cam").addEventListener("change", async () => {
+  if (!running) return;
+  try {
+    status("카메라 전환 중...");
+    await openCamera();
+    status($("cam").value === "user" ? "앞쪽 카메라 · 화면을 보며 연습하세요" : "뒤쪽 카메라");
+  } catch (e) {
+    status("❌ 카메라 전환 실패: " + e.message);
+  }
+});
+
+// ---- 시작 / 정지 ----
+async function start() {
+  if (!window.isSecureContext || !navigator.mediaDevices) {
+    status("❌ 카메라를 쓸 수 없어요. https:// 주소로 열었는지 확인하세요."); return;
+  }
+  $("btn").disabled = true;
+  try {
+    if (!landmarker) {
+      status("① 자세 인식 AI 프로그램을 내려받는 중...");
+      try {
+        const mp = await import(MP_URL + "/vision_bundle.mjs");
+        PoseLandmarker = mp.PoseLandmarker; FilesetResolver = mp.FilesetResolver;
+      } catch (e) {
+        throw new Error("자세 인식 AI를 내려받지 못했어요. 폰의 모바일 데이터(인터넷)를 확인하세요. (" + e.message + ")");
+      }
+      status("② 자세 인식 AI 모델을 준비하는 중... (처음 한 번은 10~30초)");
+      const fs = await FilesetResolver.forVisionTasks(MP_URL + "/wasm");
+      const opts = d => ({
+        baseOptions: {
+          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+          delegate: d
+        },
+        runningMode: "VIDEO", numPoses: 1
+      });
+      try { landmarker = await PoseLandmarker.createFromOptions(fs, opts("GPU")); }
+      catch (e) { landmarker = await PoseLandmarker.createFromOptions(fs, opts("CPU")); }
+    }
+    status("③ 카메라를 켜는 중... (카메라 권한을 물으면 '허용')");
+    await openCamera();
+    try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+    running = true; resetSwing();
+    $("btn").textContent = "■ 연습 끝"; $("btn").className = "stop";
+    status("어드레스 자세를 잡고 잠깐 멈추면 스윙을 자동으로 인식합니다.");
+    speak("연습을 시작합니다. 어드레스 자세를 잡아 주세요.");
+    loop();
+  } catch (e) {
+    let msg = e.message;
+    if (e.name === "NotAllowedError") msg = "카메라 권한이 거부됐어요. 주소창 왼쪽 아이콘 → 권한 → 카메라 '허용'으로 바꾸세요.";
+    if (e.name === "NotReadableError") msg = "카메라를 쓸 수 없어요. 카메라를 쓰는 다른 앱을 닫고 다시 시도하세요.";
+    status("❌ 시작 실패: " + msg);
+    stop();
+  } finally {
+    $("btn").disabled = false;
+  }
+}
+
+function stop() {
+  running = false;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  $("btn").textContent = "▶ 연습 시작"; $("btn").className = "";
+  hud(swings.length ? `연습 끝 · 총 ${swings.length}번 스윙` : "대기 중");
+}
+
+$("btn").onclick = () => running ? stop() : start();
+hud("준비됨 · 아래 ▶ 연습 시작을 누르세요");
+document.addEventListener("visibilitychange", async () => {
+  if (running && document.visibilityState === "visible") {
+    try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+  }
+});
+</script>
+</body>
+</html>
