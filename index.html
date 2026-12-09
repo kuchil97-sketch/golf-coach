@@ -44,6 +44,14 @@
   .overlay{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:10;overflow-y:auto;padding:12px}
   .vbox{max-width:640px;margin:0 auto}
   .vbox img{width:100%;border-radius:8px;display:block}
+  .chat{margin-top:8px;background:#1b1b1b;border-radius:10px;padding:8px;max-height:46vh;overflow-y:auto}
+  .bub{margin:6px 0;padding:8px 10px;border-radius:12px;font-size:16px;line-height:1.5;white-space:pre-wrap;max-width:88%}
+  .bub.user{background:#1e3a8a;margin-left:auto}
+  .bub.model{background:#262626}
+  .bub.swing{background:none;color:#9ca3af;font-size:13px;padding:2px 4px;max-width:100%}
+  #chatStatus{font-size:14px;color:#facc15;white-space:pre-wrap;padding:4px 2px}
+  #chatStatus:empty{display:none}
+  button.on{background:#16a34a}
   .flash{animation:fl .35s ease-out}
   @keyframes fl{from{filter:brightness(3)}to{filter:none}}
 </style>
@@ -95,7 +103,7 @@
 <div id="status">폰을 삼각대에 세우고, 머리부터 발끝까지 화면에 들어오게 2~3m 떨어져 서세요.</div>
 <div class="row">
   <button class="sub" id="replay">⏪ 마지막 스윙 느리게 보기</button>
-  <button class="sub" id="ask">🎤 코치에게 질문</button>
+  <button class="sub" id="ask">🎤 말로 질문</button>
 </div>
 <div class="cap">
   <div class="row">
@@ -124,7 +132,15 @@
   <div style="flex:3"><input id="qText" placeholder="질문을 글로 써도 돼요 (예: 슬라이스 고치는 법)" enterkeyhint="send"></div>
   <div style="flex:1"><button class="sub" id="qSend" style="margin:0;padding:9px 4px">보내기</button></div>
 </div>
-<div id="coach"></div>
+<div class="row">
+  <button class="sub" id="conv">🗣 대화 모드 켜기</button>
+  <button class="sub" id="sayAgain">🔊 다시 듣기</button>
+</div>
+<div id="coach" class="chat">
+  <div id="chatLog"></div>
+  <div id="chatStatus">코치에게 말이나 글로 물어보세요. 앞의 대화를 기억하고 이어서 답해요.</div>
+</div>
+<div style="text-align:right"><button class="sub" id="chatClear" style="width:auto;padding:6px 12px;font-size:13px;margin-top:6px">🧹 대화 지우기</button></div>
 <table><thead><tr><th>#</th><th>템포</th><th>지적 사항</th></tr></thead><tbody id="log"></tbody></table>
 <details style="font-size:13px;color:#999;line-height:1.6">
   <summary>사용법과 개인정보 안내</summary>
@@ -312,14 +328,60 @@ function geo(lm) {
 }
 
 // ---- 음성 ----
-function speak(text) {
-  if ($("voice").value !== "1" || !window.speechSynthesis) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "ko-KR"; u.rate = 1.05;
-  speechSynthesis.speak(u);
+// 크롬은 사용자가 화면을 누른 뒤에만 소리를 허용 → 처음 누를 때 음성을 깨워 둠
+let ttsUnlocked = false, koVoice = null, voiceWarned = false, lastSpoken = "";
+function unlockTTS() {
+  if (ttsUnlocked || !window.speechSynthesis) return;
+  ttsUnlocked = true;
+  try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; u.lang = "ko-KR"; speechSynthesis.speak(u); } catch (e) {}
 }
-const coachText = t => { $("coach").textContent = t; };
+document.addEventListener("pointerdown", unlockTTS, true);
+function pickVoice() {
+  if (!window.speechSynthesis) return;
+  const vs = speechSynthesis.getVoices();
+  koVoice = vs.find(v => /^ko[-_]KR/i.test(v.lang) && v.localService) || vs.find(v => /^ko/i.test(v.lang)) || null;
+  if (vs.length && !koVoice && !voiceWarned) {
+    voiceWarned = true;
+    setTimeout(() => chatNote("🔇 이 폰에 한국어 음성이 없어서 소리가 안 날 수 있어요.\n폰 설정 → 일반(일반 관리) → 텍스트 음성 변환(TTS)에서 한국어 음성을 내려받아 주세요."), 500);
+  }
+}
+if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+
+// 긴 답은 문장 단위로 나눠 읽기 (안드로이드에서 긴 문장이 끊기는 문제 방지)
+function speak(text, onDone) {
+  const done = () => { if (onDone) onDone(); };
+  if ($("voice").value !== "1" || !window.speechSynthesis || !text) { done(); return; }
+  stopListening();
+  speechSynthesis.cancel();
+  try { speechSynthesis.resume(); } catch (e) {}
+  lastSpoken = text;
+  const chunks = text.replace(/[*#_`>]/g, "").split(/(?<=[.!?。])\s+|\n+/).map(x => x.trim()).filter(Boolean);
+  let i = 0;
+  const next = () => {
+    if (i >= chunks.length) { done(); return; }
+    const u = new SpeechSynthesisUtterance(chunks[i++]);
+    u.lang = "ko-KR"; if (koVoice) u.voice = koVoice; u.rate = 1.05;
+    u.onend = next;
+    u.onerror = e => {
+      if (e.error === "not-allowed") chatNote("🔇 소리가 막혔어요. 화면을 한 번 누른 뒤 '🔊 다시 듣기'를 눌러 주세요.");
+      if (e.error === "interrupted" || e.error === "canceled") return;
+      next();
+    };
+    speechSynthesis.speak(u);
+  };
+  next();
+}
+
+// ---- 대화창 ----
+function addBubble(role, text) {
+  const d = document.createElement("div");
+  d.className = "bub " + role;
+  d.textContent = (role === "model" ? "🤖 " : role === "swing" ? "📍 " : "") + text;
+  $("chatLog").appendChild(d);
+  $("coach").scrollTop = $("coach").scrollHeight;
+}
+function chatNote(t) { $("chatStatus").textContent = t; $("coach").scrollTop = $("coach").scrollHeight; }
+const coachText = chatNote;
 
 // ---- 메인 루프: 카메라 → 자세 인식 → 스윙 추적 ----
 async function loop() {
@@ -474,8 +536,8 @@ function analyze() {
 
   const n = swings.length + 1;
   const main = issues[0] ? issues[0].msg : `좋아요! 템포 ${tempo.toFixed(1)} 대 1, 큰 문제 없어요.`;
-  speak(main);
-  coachText(`#${n} ${main}`);
+  addBubble("swing", `#${n} ${main}`);
+  speak(main, resumeConv);
 
   // 느리게 보기·AI 분석용 프레임 보관
   if (lastSwing) releaseSwing(lastSwing);
@@ -551,7 +613,7 @@ async function pickModel(key) {
 }
 
 // Gemini 호출 공용 함수: 시간 초과, 오류 이유를 알기 쉽게 정리
-async function gemini(parts, timeoutMs = 45000, retried = false) {
+async function gemini(parts, timeoutMs = 45000, retried = false, opts = {}) {
   const key = $("key").value.trim();
   if (!key) throw new Error("API 키가 없어요. 연습 탭 → 설정에서 Gemini API 키를 넣어 주세요.");
   let r;
@@ -559,7 +621,10 @@ async function gemini(parts, timeoutMs = 45000, retried = false) {
     r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + cleanModel() + ":generateContent", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { maxOutputTokens: 8192 } }),
+      body: JSON.stringify(Object.assign(
+        { contents: (opts.history || []).map(h => ({ role: h.role, parts: [{ text: h.text }] })).concat([{ role: "user", parts }]),
+          generationConfig: { maxOutputTokens: 8192 } },
+        opts.system ? { systemInstruction: { parts: [{ text: opts.system }] } } : {})),
       signal: AbortSignal.timeout(timeoutMs)
     });
   } catch (e) {
@@ -580,7 +645,7 @@ async function gemini(parts, timeoutMs = 45000, retried = false) {
         if (next && next !== cleanModel()) {
           $("model").value = next;
           try { localStorage.setItem("golf_model", next); } catch (e) {}
-          return gemini(parts, timeoutMs, true);
+          return gemini(parts, timeoutMs, true, opts);
         }
       }
       throw new Error("모델 이름 '" + cleanModel() + "'을(를) 찾을 수 없어요. 설정에서 모델 이름을 바꿔 보세요.");
@@ -606,59 +671,73 @@ $("aiTest").onclick = async () => {
   } catch (e) { $("aiTestMsg").textContent = "❌ " + e.message; }
 };
 
-let aiBusy = false;
+// ---- AI 코치 대화 (앞의 대화를 기억함) ----
+let aiBusy = false, history = [], sentSwingN = 0;
+function coachSystem() {
+  const R = $("hand").value === "R" ? "오른손잡이" : "왼손잡이";
+  const V = $("view").value === "face" ? "정면(골퍼를 마주 보는 방향)" : "측면(타깃 반대쪽 뒤)";
+  return `당신은 친절하고 정확한 골프 레슨 프로이고, 연습장에서 ${R} 골퍼와 이어폰으로 대화하고 있습니다. 카메라는 ${V}에서 찍습니다.\n` +
+    `골퍼의 스윙 측정값과 사진이 함께 오면 그것을 근거로 답하고, 앞의 대화 내용을 기억해서 이어지는 질문에 답하세요.\n` +
+    `측정값 설명: tempo=백스윙 시간/다운스윙 시간(이상적 약 3), head_shift_top=백스윙 때 머리가 뒤쪽으로 이동한 정도(몸통 길이 대비, 0.25 이상 큼), ` +
+    `hip_sway_top=골반 옆 이동(0.2 이상 큼), shoulder_width_ratio_top=탑에서 보이는 어깨 폭 비율(작을수록 많이 회전, 0.8 이상이면 회전 부족), ` +
+    `finish_weight_on_lead=피니시 때 골반이 앞발 쪽에 있는 정도(0.6 미만이면 부족), spine_addr/spine_impact=척추 기울기(도), head_rise_impact=임팩트 때 머리가 올라간 정도. 사진의 초록 선은 자세 인식 AI가 찾은 관절입니다.\n` +
+    `규칙: 한국어 존댓말, 귀로 듣기 좋게 짧게(보통 2~4문장, 골퍼가 자세히 물으면 조금 더). 목록 기호나 별표 같은 꾸밈 글자는 쓰지 마세요. ` +
+    `사진이나 측정값으로 확실히 알 수 없는 것은 추측하지 말고, 클럽 페이스 방향이나 공의 구질처럼 영상으로 판단하기 어려운 것은 단정하지 마세요. ` +
+    `통증이 있다고 하면 무리하지 말고 전문가와 상의하라고 하세요.`;
+}
+
 async function aiCoach(question) {
-  const key = $("key").value.trim();
-  if (!key) {
-    coachText("🔑 AI 코칭과 질문에는 Gemini API 키가 필요해요. 위쪽 '설정'을 펼쳐 키를 넣어 주세요.");
+  if (!$("key").value.trim()) {
+    chatNote("🔑 AI 코치와 대화하려면 Gemini API 키가 필요해요. 위쪽 '설정'을 펼쳐 키를 넣어 주세요.");
     $("key").closest("details").open = true; return;
   }
-  if (!lastSwing && !question) { coachText("먼저 스윙을 한 번 해 주세요."); return; }
-  if (aiBusy) { coachText((question ? "🙂 " + question + "\n" : "") + "⏳ 앞의 질문에 대한 답을 기다리는 중이에요. 잠시만요."); return; }
+  if (!lastSwing && !question) { chatNote("먼저 스윙을 한 번 해 주세요."); return; }
+  if (aiBusy) { chatNote("⏳ 앞의 질문에 답하는 중이에요. 잠시만요."); return; }
   aiBusy = true;
-  coachText((question ? "🙂 " + question + "\n" : "") + "🤖 생각하는 중...");
-  status("🤖 AI 코치가 " + (question ? "답을 준비하는 중..." : "분석 중..."));
+  if (question) addBubble("user", question);
+  chatNote("🤖 생각하는 중...");
   try {
-    const R = $("hand").value === "R" ? "오른손잡이" : "왼손잡이";
-    const V = $("view").value === "face" ? "정면(골퍼를 마주 보는 방향)" : "측면(타깃 반대쪽 뒤)";
-    const recent = swings.slice(-10).map(s => ({ n: s.n, ...s.m, main_issue: s.issue }));
-    if (!lastSwing) {
-      // 스윙 없이 질문만: 일반 골프 질문으로 답함
-      const text = await gemini([{ text:
-        "당신은 친절하고 정확한 골프 레슨 프로입니다. " + R + " 골퍼의 질문에 답하세요.\n" +
-        "질문: \"" + question + "\"\n" +
-        "규칙: 한국어로, 이어폰으로 듣기 좋게 4문장 이내. 확실하지 않은 내용은 단정하지 말고, 영상을 보면 더 정확히 알려 줄 수 있다고 덧붙이세요." }]);
-      coachText("🙂 " + question + "\n🤖 " + text);
-      speak(text); status("");
-      return;
+    // 새 스윙이 있었으면 이번 질문에 그 스윙 자료(측정값 + 사진 4장)를 붙임
+    const parts = [];
+    let userText = question || "방금 스윙들을 보고 가장 중요한 교정점 1~2가지와 다음 스윙에서 떠올릴 느낌 하나를 알려 주세요. 좋아지거나 나빠진 흐름이 보이면 한마디 덧붙여 주세요.";
+    let memo = userText;
+    if (lastSwing && lastSwing.n !== sentSwingN) {
+      const recent = swings.slice(-10).map(s => ({ n: s.n, ...s.m, main_issue: s.issue }));
+      parts.push({ text: "[새 스윙 자료] 최근 스윙 측정값: " + JSON.stringify(recent) + "\n아래는 마지막 스윙(#" + lastSwing.n + ")의 장면 사진입니다." });
+      for (const [name, frame] of Object.entries(lastSwing.keys)) {
+        const b64 = await keyJpeg(lastSwing, frame, name);
+        if (b64) parts.push({ text: name + " 장면:" }, { inline_data: { mime_type: "image/jpeg", data: b64 } });
+      }
+      memo = "[스윙 #" + lastSwing.n + " 자료: 템포 " + lastSwing.m.tempo + ":1, 주요 지적 '" + (lastSwing.issues[0] ? lastSwing.issues[0].msg : "없음") + "'] " + userText;
+      sentSwingN = lastSwing.n;
     }
-    const prompt =
-      `당신은 친절하고 정확한 골프 레슨 프로입니다. ${R} 골퍼를 ${V}에서 촬영했습니다.\n` +
-      `아래는 최근 스윙들의 측정값(JSON)과 마지막 스윙의 어드레스, 백스윙 탑, 임팩트, 피니시 사진입니다. 사진의 초록 선은 자세 인식 AI가 찾은 관절입니다.\n` +
-      `측정값 설명: tempo=백스윙 시간/다운스윙 시간(이상적 약 3), head_shift_top=백스윙 때 머리가 뒤쪽으로 이동한 정도(몸통 길이 대비, 0.25 이상 큼), ` +
-      `hip_sway_top=골반 옆 이동(0.2 이상 큼), shoulder_width_ratio_top=탑에서 보이는 어깨 폭 비율(작을수록 많이 회전, 0.8 이상이면 회전 부족), ` +
-      `finish_weight_on_lead=피니시 때 골반이 앞발 쪽에 있는 정도(0.6 미만이면 부족), spine_addr/spine_impact=척추 기울기(도), head_rise_impact=임팩트 때 머리가 올라간 정도.\n` +
-      (question ? `골퍼의 질문: "${question}" 이 질문에 답하세요.\n`
-                : `가장 중요한 교정점 1~2가지와, 다음 스윙에서 떠올릴 느낌 하나를 알려 주세요. 최근 스윙들이 좋아지거나 나빠진 흐름이 보이면 한마디 덧붙이세요.\n`) +
-      `규칙: 한국어로, 이어폰으로 듣기 좋게 4문장 이내로 짧게. 숫자는 꼭 필요할 때만. 사진이나 측정값으로 확실히 알 수 없는 것은 추측하지 말고 모른다고 하세요. ` +
-      `클럽 페이스 방향이나 공의 구질처럼 이 영상으로 판단하기 어려운 것은 단정하지 마세요.\n` +
-      `측정값: ${JSON.stringify(recent)}`;
-    const parts = [{ text: prompt }];
-    for (const [name, frame] of Object.entries(lastSwing.keys)) {
-      const b64 = await keyJpeg(lastSwing, frame, name);
-      if (b64) parts.push({ text: name + " 장면:" }, { inline_data: { mime_type: "image/jpeg", data: b64 } });
-    }
-    const text = await gemini(parts);
-    coachText((question ? "🙂 " + question + "\n" : "") + "🤖 " + text);
-    speak(text);
+    parts.push({ text: userText });
+    const text = await gemini(parts, 45000, false, { history, system: coachSystem() });
+    history.push({ role: "user", text: memo }, { role: "model", text });
+    if (history.length > 24) history = history.slice(-24);          // 최근 12번의 주고받기만 기억
+    addBubble("model", text);
+    chatNote(convOn ? "🗣 대화 모드 · 답을 다 들으면 다시 들어요" : "");
     status("");
+    speak(text, resumeConv);
   } catch (e) {
-    coachText((question ? "🙂 " + question + "\n" : "") + "❌ " + e.message);
-    status("❌ AI 코칭 실패: " + e.message);
+    chatNote("❌ " + e.message);
+    status("❌ AI 코치 실패: " + e.message);
+    resumeConv();
   } finally {
     aiBusy = false;
   }
 }
+
+$("sayAgain").onclick = () => {
+  const last = [...$("chatLog").querySelectorAll(".bub.model")].pop();
+  const t = lastSpoken || (last && last.textContent.replace(/^🤖 /, ""));
+  if (!t) { chatNote("아직 다시 들을 답이 없어요."); return; }
+  speak(t, resumeConv);
+};
+$("chatClear").onclick = () => {
+  history = []; sentSwingN = 0; $("chatLog").innerHTML = "";
+  chatNote("대화를 지웠어요. 새로 물어보세요.");
+};
 
 // ---- 마지막 스윙 느리게 보기 ----
 $("replay").onclick = async () => {
@@ -679,39 +758,79 @@ $("replay").onclick = async () => {
   replaying = false;
 };
 
-// ---- 코치에게 말로 질문 ----
-let listening = false;
-$("ask").onclick = () => {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { coachText("이 브라우저는 음성 질문을 지원하지 않아요. 아래 칸에 글로 질문해 주세요."); $("qText").focus(); return; }
+// ---- 말로 질문 / 대화 모드 ----
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let listening = false, sr = null, convOn = false, quietTries = 0;
+function stopListening() {
+  if (sr && listening) { try { sr.abort(); } catch (e) {} }
+}
+function resumeConv() {
+  if (convOn && !aiBusy) setTimeout(() => { if (convOn && !listening && !aiBusy && !(window.speechSynthesis && speechSynthesis.speaking)) startListening(); }, 500);
+}
+function setConv(on) {
+  convOn = on; quietTries = 0;
+  $("conv").textContent = on ? "🗣 대화 모드 끄기" : "🗣 대화 모드 켜기";
+  $("conv").className = on ? "on" : "sub";
+  if (!on) stopListening();
+}
+function startListening() {
+  if (!SR) { chatNote("이 브라우저는 음성 질문을 지원하지 않아요. 아래 칸에 글로 질문해 주세요."); setConv(false); return; }
   if (listening) return;
   if (window.speechSynthesis) speechSynthesis.cancel();
-  const sr = new SR();
+  sr = new SR();
   sr.lang = "ko-KR"; sr.interimResults = false; sr.maxAlternatives = 1;
-  let got = false;
-  sr.onresult = e => { got = true; const q = e.results[0][0].transcript; aiCoach(q); };
+  let got = false, failed = "";
+  sr.onresult = e => {
+    got = true; quietTries = 0;
+    const q = e.results[0][0].transcript.trim();
+    if (convOn && /^(그만|대화 ?끝|대화 ?종료|종료|끝)/.test(q)) {
+      addBubble("user", q); setConv(false);
+      chatNote("🗣 대화 모드를 껐어요."); speak("네, 대화를 마칠게요."); return;
+    }
+    aiCoach(q);
+  };
   sr.onerror = e => {
+    failed = e.error;
+    if (e.error === "aborted") return;
+    if (e.error === "no-speech" && convOn) return;          // 대화 모드에서는 조용하면 다시 들음
     const why = { "no-speech": "말소리가 들리지 않았어요. 버튼을 누르고 바로 말해 주세요.",
                   "not-allowed": "마이크 권한이 꺼져 있어요. 주소창 왼쪽 아이콘 → 권한 → 마이크 '허용'으로 바꿔 주세요.",
                   "service-not-allowed": "이 폰에서 음성 인식을 쓸 수 없어요. 글로 질문해 주세요.",
                   "network": "음성 인식에는 인터넷이 필요해요. 연결을 확인해 주세요.",
-                  "audio-capture": "마이크를 찾을 수 없어요. 이어폰 마이크 연결을 확인해 주세요.",
-                  "aborted": "음성 인식이 중단됐어요." }[e.error] || ("음성 인식 실패: " + e.error);
-    got = true; coachText("🎤 " + why);
+                  "audio-capture": "마이크를 찾을 수 없어요. 이어폰 마이크 연결을 확인해 주세요." }[e.error] || ("음성 인식 실패: " + e.error);
+    chatNote("🎤 " + why);
+    if (convOn) setConv(false);
   };
   sr.onend = () => {
     listening = false;
-    $("ask").textContent = "🎤 코치에게 질문";
-    if (!got) coachText("🎤 질문을 알아듣지 못했어요. 다시 누르고 또박또박 말하거나, 아래 칸에 글로 써 주세요.");
+    $("ask").textContent = "🎤 말로 질문";
+    if (got || failed === "aborted" || (failed && failed !== "no-speech")) return;
+    if (convOn) {
+      if (++quietTries < 4) { chatNote("🗣 대화 모드 · 듣고 있어요..."); startListening(); }
+      else { setConv(false); chatNote("🗣 한동안 말이 없어 대화 모드를 껐어요. 다시 켜면 이어서 대화해요."); }
+      return;
+    }
+    if (!failed) chatNote("🎤 질문을 알아듣지 못했어요. 다시 누르고 또박또박 말하거나, 아래 칸에 글로 써 주세요.");
   };
   listening = true;
   $("ask").textContent = "🎤 듣는 중... 말하세요";
-  coachText("🎤 듣고 있어요. 질문을 말해 주세요. (예: 왜 자꾸 슬라이스가 나?)");
-  try { sr.start(); } catch (e) { listening = false; $("ask").textContent = "🎤 코치에게 질문"; coachText("🎤 음성 인식을 시작하지 못했어요: " + e.message); }
+  chatNote(convOn ? "🗣 대화 모드 · 듣고 있어요... ('그만'이라고 하면 끝나요)" : "🎤 듣고 있어요. 질문을 말해 주세요.");
+  try { sr.start(); }
+  catch (e) { listening = false; $("ask").textContent = "🎤 말로 질문"; chatNote("🎤 음성 인식을 시작하지 못했어요: " + e.message); }
+}
+$("ask").onclick = () => { unlockTTS(); if (listening) { stopListening(); return; } startListening(); };
+$("conv").onclick = () => {
+  unlockTTS();
+  if (convOn) { setConv(false); chatNote("🗣 대화 모드를 껐어요."); return; }
+  if (!$("key").value.trim()) { aiCoach("안녕하세요"); return; }   // 키 안내
+  setConv(true);
+  chatNote("🗣 대화 모드를 켰어요. 말하면 답하고, 답이 끝나면 다시 들어요.\n'그만'이라고 하면 끝나요. 이어폰을 쓰면 더 정확해요.");
+  startListening();
 };
 function sendTyped() {
+  unlockTTS();
   const q = $("qText").value.trim();
-  if (!q) { coachText("질문을 입력해 주세요."); $("qText").focus(); return; }
+  if (!q) { chatNote("질문을 입력해 주세요."); $("qText").focus(); return; }
   $("qText").value = "";
   aiCoach(q);
 }
