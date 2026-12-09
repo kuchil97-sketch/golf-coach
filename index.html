@@ -35,7 +35,9 @@
   .auto{margin-top:10px;padding:10px;background:#172033;border-radius:8px;font-size:14px;line-height:1.6;white-space:pre-wrap}
   .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
   .grid figure{margin:0;position:relative}
-  .grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;display:block;background:#000}
+  .grid img,.grid video{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;display:block;background:#000}
+  .vbox video{width:100%;border-radius:8px;display:block;background:#000}
+  button.rec{background:#b91c1c}
   .grid figcaption{position:absolute;left:3px;bottom:3px;font-size:11px;background:rgba(0,0,0,.65);padding:1px 4px;border-radius:4px}
   .jrow{padding:10px;border-bottom:1px solid #333;font-size:14px;line-height:1.5;cursor:pointer}
   .jrow b{font-size:15px}
@@ -83,7 +85,9 @@
   <label>Gemini API 키</label>
   <input id="key" type="password" autocapitalize="off" autocorrect="off" spellcheck="false">
   <label>분석 모델</label>
-  <input id="model" value="gemini-3.8-flash" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <input id="model" value="gemini-3.6-flash" autocapitalize="off" autocorrect="off" spellcheck="false">
+  <button class="sub" id="aiTest">🔌 AI 연결 테스트</button>
+  <div id="aiTestMsg" class="msg"></div>
 </details>
 
 <button id="btn">▶ 연습 시작</button>
@@ -105,6 +109,20 @@
     <button class="sub" id="capBtn">📸 지금 화면 찍기</button>
     <button class="sub" id="capSwing">⭐ 마지막 스윙 장면 저장</button>
   </div>
+</div>
+<div class="cap">
+  <div class="row">
+    <button class="sub" id="recBtn">🎬 화면 녹화</button>
+    <button class="sub" id="impBtn">📂 받은 영상 분석</button>
+  </div>
+  <input type="file" id="vidIn" accept="video/*" hidden>
+  <p style="font-size:13px;color:#aaa;margin:8px 0 0;line-height:1.5">
+    🎬 녹화: 관절 선이 그려진 화면을 녹화해 카톡 등으로 보낼 수 있어요. 녹화 중에 '느리게 보기'를 누르면 슬로모션 영상이 됩니다. (최대 60초)<br>
+    📂 분석: 카톡으로 받은 스윙 영상을 불러와 똑같이 분석합니다. 영상에 어드레스 자세가 0.5초 이상 담겨 있어야 해요.</p>
+</div>
+<div class="row" style="align-items:flex-end">
+  <div style="flex:3"><input id="qText" placeholder="질문을 글로 써도 돼요 (예: 슬라이스 고치는 법)" enterkeyhint="send"></div>
+  <div style="flex:1"><button class="sub" id="qSend" style="margin:0;padding:9px 4px">보내기</button></div>
 </div>
 <div id="coach"></div>
 <table><thead><tr><th>#</th><th>템포</th><th>지적 사항</th></tr></thead><tbody id="log"></tbody></table>
@@ -165,11 +183,11 @@
 </section>
 
 <section id="tab-photos" hidden>
-  <h2>📷 사진</h2>
+  <h2>📷 사진 · 영상</h2>
   <div class="row">
     <div><label>날짜</label><select id="pDate"><option value="">전체</option></select></div>
     <div><label>종류</label>
-      <select id="pTag"><option value="">전체</option><option>좋은 자세</option><option>그립</option><option>어드레스</option><option>탑</option><option>피니시</option><option>스윙 장면</option><option>기타</option></select></div>
+      <select id="pTag"><option value="">전체</option><option>좋은 자세</option><option>그립</option><option>어드레스</option><option>탑</option><option>피니시</option><option>스윙 장면</option><option>영상</option><option>기타</option></select></div>
   </div>
   <div id="pUsage" class="msg"></div>
   <div id="pGrid" class="grid"></div>
@@ -178,11 +196,12 @@
 <div id="viewer" class="overlay" hidden>
   <div class="vbox">
     <img id="vImg" alt="사진">
+    <video id="vVid" controls playsinline hidden></video>
     <div id="vInfo" class="msg" style="color:#ddd"></div>
     <label>메모</label><textarea id="vMemo" rows="2"></textarea>
     <div class="row">
       <button class="sub" id="vSave">💾 메모 저장</button>
-      <button class="sub" id="vShare">⬇️ 폰에 저장</button>
+      <button class="sub" id="vShare">📤 카톡으로 보내기 / 저장</button>
     </div>
     <div class="row">
       <button class="stop" id="vDel">🗑 삭제</button>
@@ -231,6 +250,13 @@ let landmarker = null, running = false, stream = null, wakeLock = null, replayin
 let buf = [];                 // 최근 5초 프레임 {t, lm, g, bmp, speed}
 const BUF_MS = 5000;
 let BW = 240, BH = 427, frameNo = 0;
+let fileMode = false, fileBase = 0, lastMediaT = -1, fileUrl = null;
+const hasRVFC = "requestVideoFrameCallback" in HTMLVideoElement.prototype;
+let newFrame = false, frameMediaT = 0;
+function watchFrames() {
+  if (!fileMode || !hasRVFC) return;
+  vid.requestVideoFrameCallback((now, md) => { newFrame = true; frameMediaT = md.mediaTime; watchFrames(); });
+}
 const snapCv = document.createElement("canvas"), snapCtx = snapCv.getContext("2d");
 let state = "idle", stillSince = 0, addr = null, startF = null, topF = null, impactF = null, finishF = null, prevF = null;
 let swings = [], sinceAI = 0, lastSwing = null;
@@ -299,7 +325,20 @@ const coachText = t => { $("coach").textContent = t; };
 async function loop() {
   if (!running) return;
   if (vid.readyState >= 2) {
-    const t = performance.now();
+    let mediaT = 0;
+    if (fileMode) {
+      // 영상 분석: 실제 장면이 바뀔 때만 분석 (같은 장면을 여러 번 분석하면 움직임이 부풀려짐)
+      if (hasRVFC) {
+        if (!newFrame) { requestAnimationFrame(loop); return; }
+        newFrame = false; mediaT = frameMediaT;
+      } else {
+        if (vid.currentTime - lastMediaT < 0.03) { requestAnimationFrame(loop); return; }
+        mediaT = vid.currentTime;
+      }
+      if (mediaT <= lastMediaT) { requestAnimationFrame(loop); return; }
+      lastMediaT = mediaT;
+    }
+    const t = fileMode ? fileBase + mediaT * 1000 : performance.now();                         // 영상 분석은 영상 속 시간 기준
     const res = landmarker.detectForVideo(vid, t);
     const raw = res.landmarks && res.landmarks[0];
     const lm = raw ? raw.map(p => ({ x: p.x, y: p.y, v: p.visibility ?? 1 })) : null;
@@ -487,22 +526,112 @@ async function keyJpeg(sw, frame, name) {
 // ---- Gemini 종합 코칭 / 질문 답변 ----
 function cleanModel() {
   let m = ($("model").value || "").replace(/\s+/g, "").toLowerCase().replace(/^models\//, "");
-  if (!/^[a-z0-9][a-z0-9.\-]*$/.test(m)) m = "gemini-3.8-flash";
+  if (!/^[a-z0-9][a-z0-9.\-]*$/.test(m)) m = "gemini-3.6-flash";
   return m;
 }
+
+// 내 API 키로 쓸 수 있는 모델 중 가장 알맞은 Flash 모델 찾기
+async function pickModel(key) {
+  const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",
+    { headers: { "x-goog-api-key": key }, signal: AbortSignal.timeout(20000) });
+  const j = await r.json();
+  if (!r.ok) throw new Error((j.error && j.error.message) || ("HTTP " + r.status));
+  const bad = /live|tts|image|embed|audio|robotics|computer|veo|imagen|aqa|learnlm|gemma/i;
+  const cands = (j.models || [])
+    .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+    .map(m => m.name.replace(/^models\//, ""))
+    .filter(n => /^gemini-/.test(n) && /flash/.test(n) && !bad.test(n));
+  if (!cands.length) throw new Error("이 API 키로 쓸 수 있는 Gemini Flash 모델이 없어요.");
+  const score = n => {
+    const v = parseFloat((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+    return v * 10 - (/lite/.test(n) ? 5 : 0) - (/preview|exp/.test(n) ? 3 : 0) - (/-\d{3,}|\d{2}-\d{4}/.test(n) ? 1 : 0);
+  };
+  cands.sort((a, b) => score(b) - score(a));
+  return cands[0];
+}
+
+// Gemini 호출 공용 함수: 시간 초과, 오류 이유를 알기 쉽게 정리
+async function gemini(parts, timeoutMs = 45000, retried = false) {
+  const key = $("key").value.trim();
+  if (!key) throw new Error("API 키가 없어요. 연습 탭 → 설정에서 Gemini API 키를 넣어 주세요.");
+  let r;
+  try {
+    r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + cleanModel() + ":generateContent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { maxOutputTokens: 8192 } }),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (e) {
+    if (e.name === "TimeoutError" || e.name === "AbortError") throw new Error("AI 응답이 너무 늦어요(" + Math.round(timeoutMs / 1000) + "초 초과). 인터넷을 확인하고 다시 시도하세요.");
+    throw new Error("AI 서버에 연결하지 못했어요. 인터넷(모바일 데이터)을 확인하세요.");
+  }
+  let j = {};
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok) {
+    const m = (j.error && j.error.message) || ("HTTP " + r.status);
+    if (r.status === 400 && /API key/i.test(m)) throw new Error("API 키가 올바르지 않아요. 키를 다시 확인하세요.");
+    if (r.status === 403) throw new Error("이 API 키로는 사용할 수 없어요(권한 없음). " + m);
+    if (r.status === 404) {
+      if (!retried) {
+        // 모델 이름이 바뀌었거나 없으면, 쓸 수 있는 모델을 찾아 자동으로 바꾸고 한 번 더 시도
+        let next = "";
+        try { next = await pickModel(key); } catch (e) {}
+        if (next && next !== cleanModel()) {
+          $("model").value = next;
+          try { localStorage.setItem("golf_model", next); } catch (e) {}
+          return gemini(parts, timeoutMs, true);
+        }
+      }
+      throw new Error("모델 이름 '" + cleanModel() + "'을(를) 찾을 수 없어요. 설정에서 모델 이름을 바꿔 보세요.");
+    }
+    if (r.status === 429) throw new Error("무료 사용량을 다 썼거나 너무 자주 요청했어요. 잠시 뒤 다시 시도하세요.");
+    throw new Error(m);
+  }
+  const c = j.candidates && j.candidates[0];
+  const text = ((c && c.content && c.content.parts) || []).map(p => p.text || "").join("").trim();
+  if (!text) {
+    const why = (c && c.finishReason) || (j.promptFeedback && j.promptFeedback.blockReason) || "알 수 없음";
+    throw new Error("AI가 빈 답을 보냈어요 (이유: " + why + "). 다시 시도하세요.");
+  }
+  return text;
+}
+
+$("aiTest").onclick = async () => {
+  try { localStorage.setItem("gc_key", $("key").value.trim()); } catch (e) {}
+  $("aiTestMsg").textContent = "🔌 테스트 중...";
+  try {
+    const t = await gemini([{ text: "골프 코치 앱 연결 테스트입니다. '연결 성공'이라고만 답하세요." }], 30000);
+    $("aiTestMsg").textContent = "✅ 연결 성공 (" + cleanModel() + "): " + t.slice(0, 40);
+  } catch (e) { $("aiTestMsg").textContent = "❌ " + e.message; }
+};
 
 let aiBusy = false;
 async function aiCoach(question) {
   const key = $("key").value.trim();
-  if (!key) { coachText("AI 코칭을 쓰려면 설정에서 Gemini API 키를 넣으세요."); $("key").closest("details").open = true; return; }
-  if (!lastSwing) { coachText("먼저 스윙을 한 번 해 주세요."); return; }
-  if (aiBusy) return;
+  if (!key) {
+    coachText("🔑 AI 코칭과 질문에는 Gemini API 키가 필요해요. 위쪽 '설정'을 펼쳐 키를 넣어 주세요.");
+    $("key").closest("details").open = true; return;
+  }
+  if (!lastSwing && !question) { coachText("먼저 스윙을 한 번 해 주세요."); return; }
+  if (aiBusy) { coachText((question ? "🙂 " + question + "\n" : "") + "⏳ 앞의 질문에 대한 답을 기다리는 중이에요. 잠시만요."); return; }
   aiBusy = true;
-  status("🤖 AI 코치가 분석 중...");
+  coachText((question ? "🙂 " + question + "\n" : "") + "🤖 생각하는 중...");
+  status("🤖 AI 코치가 " + (question ? "답을 준비하는 중..." : "분석 중..."));
   try {
     const R = $("hand").value === "R" ? "오른손잡이" : "왼손잡이";
     const V = $("view").value === "face" ? "정면(골퍼를 마주 보는 방향)" : "측면(타깃 반대쪽 뒤)";
     const recent = swings.slice(-10).map(s => ({ n: s.n, ...s.m, main_issue: s.issue }));
+    if (!lastSwing) {
+      // 스윙 없이 질문만: 일반 골프 질문으로 답함
+      const text = await gemini([{ text:
+        "당신은 친절하고 정확한 골프 레슨 프로입니다. " + R + " 골퍼의 질문에 답하세요.\n" +
+        "질문: \"" + question + "\"\n" +
+        "규칙: 한국어로, 이어폰으로 듣기 좋게 4문장 이내. 확실하지 않은 내용은 단정하지 말고, 영상을 보면 더 정확히 알려 줄 수 있다고 덧붙이세요." }]);
+      coachText("🙂 " + question + "\n🤖 " + text);
+      speak(text); status("");
+      return;
+    }
     const prompt =
       `당신은 친절하고 정확한 골프 레슨 프로입니다. ${R} 골퍼를 ${V}에서 촬영했습니다.\n` +
       `아래는 최근 스윙들의 측정값(JSON)과 마지막 스윙의 어드레스, 백스윙 탑, 임팩트, 피니시 사진입니다. 사진의 초록 선은 자세 인식 AI가 찾은 관절입니다.\n` +
@@ -519,20 +648,12 @@ async function aiCoach(question) {
       const b64 = await keyJpeg(lastSwing, frame, name);
       if (b64) parts.push({ text: name + " 장면:" }, { inline_data: { mime_type: "image/jpeg", data: b64 } });
     }
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${cleanModel()}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ contents: [{ role: "user", parts }], generationConfig: { maxOutputTokens: 2048 } })
-    });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error ? j.error.message : ("HTTP " + r.status));
-    const text = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || [])
-      .map(p => p.text || "").join("").trim();
-    if (!text) throw new Error("빈 응답");
-    coachText("🤖 " + text);
+    const text = await gemini(parts);
+    coachText((question ? "🙂 " + question + "\n" : "") + "🤖 " + text);
     speak(text);
     status("");
   } catch (e) {
+    coachText((question ? "🙂 " + question + "\n" : "") + "❌ " + e.message);
     status("❌ AI 코칭 실패: " + e.message);
   } finally {
     aiBusy = false;
@@ -559,18 +680,43 @@ $("replay").onclick = async () => {
 };
 
 // ---- 코치에게 말로 질문 ----
+let listening = false;
 $("ask").onclick = () => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { const q = window.prompt("코치에게 질문하세요"); if (q) aiCoach(q); return; }
+  if (!SR) { coachText("이 브라우저는 음성 질문을 지원하지 않아요. 아래 칸에 글로 질문해 주세요."); $("qText").focus(); return; }
+  if (listening) return;
   if (window.speechSynthesis) speechSynthesis.cancel();
-  const rec = new SR();
-  rec.lang = "ko-KR"; rec.interimResults = false;
-  rec.onresult = e => { const q = e.results[0][0].transcript; coachText("🙂 " + q); aiCoach(q); };
-  rec.onerror = e => status("음성 인식 실패: " + e.error);
-  rec.onend = () => { if ($("status").textContent.startsWith("🎤")) status(""); };
-  status("🎤 질문하세요... (예: 왜 자꾸 슬라이스가 나?)");
-  rec.start();
+  const sr = new SR();
+  sr.lang = "ko-KR"; sr.interimResults = false; sr.maxAlternatives = 1;
+  let got = false;
+  sr.onresult = e => { got = true; const q = e.results[0][0].transcript; aiCoach(q); };
+  sr.onerror = e => {
+    const why = { "no-speech": "말소리가 들리지 않았어요. 버튼을 누르고 바로 말해 주세요.",
+                  "not-allowed": "마이크 권한이 꺼져 있어요. 주소창 왼쪽 아이콘 → 권한 → 마이크 '허용'으로 바꿔 주세요.",
+                  "service-not-allowed": "이 폰에서 음성 인식을 쓸 수 없어요. 글로 질문해 주세요.",
+                  "network": "음성 인식에는 인터넷이 필요해요. 연결을 확인해 주세요.",
+                  "audio-capture": "마이크를 찾을 수 없어요. 이어폰 마이크 연결을 확인해 주세요.",
+                  "aborted": "음성 인식이 중단됐어요." }[e.error] || ("음성 인식 실패: " + e.error);
+    got = true; coachText("🎤 " + why);
+  };
+  sr.onend = () => {
+    listening = false;
+    $("ask").textContent = "🎤 코치에게 질문";
+    if (!got) coachText("🎤 질문을 알아듣지 못했어요. 다시 누르고 또박또박 말하거나, 아래 칸에 글로 써 주세요.");
+  };
+  listening = true;
+  $("ask").textContent = "🎤 듣는 중... 말하세요";
+  coachText("🎤 듣고 있어요. 질문을 말해 주세요. (예: 왜 자꾸 슬라이스가 나?)");
+  try { sr.start(); } catch (e) { listening = false; $("ask").textContent = "🎤 코치에게 질문"; coachText("🎤 음성 인식을 시작하지 못했어요: " + e.message); }
 };
+function sendTyped() {
+  const q = $("qText").value.trim();
+  if (!q) { coachText("질문을 입력해 주세요."); $("qText").focus(); return; }
+  $("qText").value = "";
+  aiCoach(q);
+}
+$("qSend").onclick = sendTyped;
+$("qText").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); sendTyped(); } });
 
 // =================== 저장소 (이 브라우저 안 IndexedDB) ===================
 const today = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
@@ -686,6 +832,101 @@ $("capSwing").onclick = async () => {
   } catch (e) { status("❌ 저장 실패: " + e.message); }
 };
 
+// =================== 받은 영상(카톡·갤러리) 분석 ===================
+$("impBtn").onclick = () => $("vidIn").click();
+$("vidIn").onchange = async () => {
+  const f = $("vidIn").files[0];
+  $("vidIn").value = "";
+  if (!f) return;
+  if (running) stop();
+  $("impBtn").disabled = true;
+  try {
+    await ensureLandmarker();
+    status("📂 영상을 여는 중...");
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    vid.srcObject = null;
+    fileUrl = URL.createObjectURL(f);
+    vid.src = fileUrl; vid.muted = true;
+    await new Promise((res, rej) => { vid.onloadedmetadata = res; vid.onerror = () => rej(new Error("이 영상 형식은 열 수 없어요")); });
+    cv.width = vid.videoWidth; cv.height = vid.videoHeight;
+    BW = 240; BH = Math.round(240 * cv.height / cv.width);
+    fileMode = true; fileBase = performance.now() + 1000; lastMediaT = -1;
+    running = true; prevF = null; resetSwing();
+    const before = swings.length;
+    session = { date: today(), start: Date.now(), end: Date.now(), firstN: swings.length + 1, source: "video" };
+    vid.playbackRate = 0.5;                       // 천천히 재생하며 분석 (정확도)
+    vid.onended = () => {
+      const found = swings.length - before;
+      stop();
+      status(found ? "📂 영상 분석 끝 · 스윙 " + found + "번을 찾았어요. 아래 기록과 '느리게 보기'를 확인하세요."
+                   : "📂 스윙을 찾지 못했어요. 전신이 보이는지, 촬영 방향·손잡이 설정이 맞는지, 어드레스가 담겨 있는지 확인하세요.");
+      hud(found ? "영상 분석 끝" : "스윙을 찾지 못했어요");
+    };
+    newFrame = false;
+    watchFrames();
+    await vid.play();
+    $("btn").textContent = "■ 분석 중지"; $("btn").className = "stop";
+    status("📂 영상 분석 중... (0.5배속으로 재생하며 분석)");
+    loop();
+  } catch (e) {
+    status("❌ 영상 분석 실패: " + e.message);
+    stop();
+  } finally {
+    $("impBtn").disabled = false;
+  }
+};
+
+// =================== 화면 녹화 → 카톡 등으로 보내기 ===================
+let rec = null, recChunks = [], recStart = 0, recTimer = null;
+function recType() {
+  if (!window.MediaRecorder) return "";
+  for (const t of ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"])
+    if (MediaRecorder.isTypeSupported(t)) return t;
+  return "";
+}
+function startRec() {
+  if (!running && !replaying) { status("먼저 ▶ 연습 시작(또는 영상 분석)을 해서 화면이 나오게 해 주세요."); return; }
+  const type = recType();
+  if (!type || !cv.captureStream) { status("이 브라우저는 화면 녹화를 지원하지 않아요."); return; }
+  try {
+    rec = new MediaRecorder(cv.captureStream(30), { mimeType: type, videoBitsPerSecond: 4000000 });
+  } catch (e) { status("❌ 녹화 시작 실패: " + e.message); rec = null; return; }
+  recChunks = [];
+  rec.ondataavailable = e => { if (e.data && e.data.size) recChunks.push(e.data); };
+  rec.onstop = saveRec;
+  rec.start(1000);
+  recStart = Date.now();
+  $("recBtn").className = "rec";
+  recTimer = setInterval(() => {
+    const sec = Math.round((Date.now() - recStart) / 1000);
+    $("recBtn").textContent = "⏹ 녹화 정지 (" + sec + "초)";
+    if (sec >= 60) stopRec();
+  }, 500);
+  $("recBtn").textContent = "⏹ 녹화 정지 (0초)";
+}
+function stopRec() {
+  if (!rec || rec.state === "inactive") return;
+  clearInterval(recTimer);
+  rec.stop();
+}
+async function saveRec() {
+  const type = (rec && rec.mimeType) || "video/webm";
+  rec = null;
+  $("recBtn").textContent = "🎬 화면 녹화"; $("recBtn").className = "sub";
+  const blob = new Blob(recChunks, { type: type.split(";")[0] });
+  recChunks = [];
+  if (!blob.size) { status("녹화된 내용이 없어요."); return; }
+  try {
+    keepData();
+    const rec0 = { date: today(), time: Date.now(), tag: "영상", memo: "", blob, kind: "video" };
+    rec0.id = await dbPut("photos", rec0);
+    status("🎬 녹화 영상을 저장했어요 (" + (blob.size / 1048576).toFixed(1) + "MB). '📤 카톡으로 보내기'로 공유하세요." +
+      (blob.type.includes("webm") ? "\n※ 이 폰은 webm 형식으로 녹화돼요. 카톡에서 재생이 안 되면 갤러리 앱으로 저장 후 보내 보세요." : ""));
+    openViewer(rec0);
+  } catch (e) { status("❌ 녹화 저장 실패: " + e.message); }
+}
+$("recBtn").onclick = () => rec ? stopRec() : startRec();
+
 // =================== 탭 ===================
 function showTab(t) {
   for (const s of ["practice", "journal", "photos"]) $("tab-" + s).hidden = s !== t;
@@ -700,10 +941,16 @@ for (const b of document.querySelectorAll(".nav button")) b.onclick = () => show
 let photoUrls = [], viewing = null;
 function thumb(p, onclick) {
   const fig = document.createElement("figure");
-  const img = document.createElement("img");
   const url = URL.createObjectURL(p.blob); photoUrls.push(url);
-  img.src = url; img.alt = p.tag; img.loading = "lazy";
-  const cap = document.createElement("figcaption"); cap.textContent = p.tag;
+  let img;
+  if (p.kind === "video") {
+    img = document.createElement("video");
+    img.muted = true; img.playsInline = true; img.preload = "metadata"; img.src = url + "#t=0.1";
+  } else {
+    img = document.createElement("img");
+    img.src = url; img.alt = p.tag; img.loading = "lazy";
+  }
+  const cap = document.createElement("figcaption"); cap.textContent = p.kind === "video" ? "🎬 영상" : p.tag;
   fig.append(img, cap); fig.onclick = onclick;
   return fig;
 }
@@ -731,15 +978,21 @@ function openViewer(p) {
   viewing = p; delArmed = false;
   $("vDel").textContent = "🗑 삭제";
   const url = URL.createObjectURL(p.blob); photoUrls.push(url);
-  $("vImg").src = url;
+  const isVid = p.kind === "video";
+  $("vImg").hidden = isVid; $("vVid").hidden = !isVid;
+  if (isVid) { $("vVid").src = url; $("vImg").removeAttribute("src"); } else { $("vImg").src = url; $("vVid").removeAttribute("src"); }
   $("vInfo").textContent = p.date + " " + new Date(p.time).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) + " · " + p.tag;
   $("vMemo").value = p.memo || "";
   $("viewer").hidden = false;
 }
-function closeViewer() { $("viewer").hidden = true; viewing = null; }
+function closeViewer() { $("vVid").pause(); $("viewer").hidden = true; viewing = null; }
 $("vClose").onclick = closeViewer;
 $("vSave").onclick = async () => { if (!viewing) return; viewing.memo = $("vMemo").value; await dbPut("photos", viewing); $("vInfo").textContent += " · 메모 저장됨"; };
-$("vShare").onclick = () => { if (viewing) saveOrShare(viewing.blob, "golf_" + viewing.date + "_" + viewing.id + ".jpg", "골프 사진"); };
+$("vShare").onclick = () => {
+  if (!viewing) return;
+  const ext = viewing.kind === "video" ? (viewing.blob.type.includes("mp4") ? ".mp4" : ".webm") : ".jpg";
+  saveOrShare(viewing.blob, "golf_" + viewing.date + "_" + viewing.id + ext, viewing.kind === "video" ? "골프 스윙 영상" : "골프 사진");
+};
 $("vDel").onclick = async () => {
   if (!viewing) return;
   if (!delArmed) { delArmed = true; $("vDel").textContent = "한 번 더 누르면 삭제"; return; }
@@ -842,14 +1095,7 @@ $("jAI").onclick = async () => {
         what: $("jWhat").value, good: $("jGood").value, fix: $("jFix").value, next: $("jNext").value }) + "\n" +
       "자동 기록: " + JSON.stringify({ swings: st.count, avg_tempo: +st.tempo.toFixed(1), frequent_issues: st.top }) + "\n" +
       "최근 일지: " + JSON.stringify(recent);
-    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + cleanModel() + ":generateContent", {
-      method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 2048 } })
-    });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error ? j.error.message : "HTTP " + r.status);
-    const text = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map(p => p.text || "").join("").trim();
-    if (!text) throw new Error("빈 응답");
+    const text = await gemini([{ text: prompt }]);
     jAI = text; $("jAIText").hidden = false; $("jAIText").textContent = "🤖 " + text;
     $("jMsg").textContent = "'💾 일지 저장'을 누르면 AI 코멘트도 함께 저장돼요.";
   } catch (e) { $("jMsg").textContent = "❌ AI 코멘트 실패: " + e.message; }
@@ -861,7 +1107,8 @@ async function backup(withPhotos) {
     $("jMsg").textContent = "백업 파일을 만드는 중...";
     const data = { app: "golfcoach", version: 1, made: new Date().toISOString(),
       journal: await dbAll("journal"), sessions: await dbAll("sessions"), photos: [] };
-    if (withPhotos) for (const p of await dbAll("photos")) data.photos.push({ date: p.date, time: p.time, tag: p.tag, memo: p.memo, jpg: await blobToB64(p.blob) });
+    if (withPhotos) for (const p of await dbAll("photos"))
+      data.photos.push({ date: p.date, time: p.time, tag: p.tag, memo: p.memo, kind: p.kind || "photo", type: p.blob.type, data: await blobToB64(p.blob) });
     const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
     await saveOrShare(blob, "golf_backup_" + today() + ".json", "골프 일지 백업");
     $("jMsg").textContent = "백업 파일을 만들었어요 (" + (blob.size / 1048576).toFixed(1) + "MB).";
@@ -877,7 +1124,10 @@ $("bkIn").onchange = async () => {
     let nj = 0, np = 0;
     for (const e of data.journal || []) { await dbPut("journal", e); nj++; }
     for (const s of data.sessions || []) { const { id, ...rest } = s; await dbPut("sessions", rest); }
-    for (const p of data.photos || []) { await dbPut("photos", { date: p.date, time: p.time, tag: p.tag, memo: p.memo, blob: b64ToBlob(p.jpg, "image/jpeg") }); np++; }
+    for (const p of data.photos || []) {
+      const blob = b64ToBlob(p.data || p.jpg, p.type || "image/jpeg");
+      await dbPut("photos", { date: p.date, time: p.time, tag: p.tag, memo: p.memo, kind: p.kind === "video" ? "video" : undefined, blob }); np++;
+    }
     $("jMsg").textContent = "복원 완료: 일지 " + nj + "개, 사진 " + np + "장";
     loadJournal($("jDate").value || today());
   } catch (e) { $("jMsg").textContent = "❌ 복원 실패: " + e.message; }
@@ -887,6 +1137,7 @@ $("bkIn").onchange = async () => {
 // ---- 카메라 켜기 (앞/뒤 전환에도 사용) ----
 async function openCamera() {
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  vid.removeAttribute("src"); vid.playbackRate = 1;
   const facing = $("cam").value;
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -921,6 +1172,29 @@ $("cam").addEventListener("change", async () => {
   }
 });
 
+// ---- 자세 인식 AI 준비 (연습 시작·영상 분석 공용) ----
+async function ensureLandmarker() {
+  if (landmarker) return;
+  status("① 자세 인식 AI 프로그램을 내려받는 중...");
+  try {
+    const mp = await import(MP_URL + "/vision_bundle.mjs");
+    PoseLandmarker = mp.PoseLandmarker; FilesetResolver = mp.FilesetResolver;
+  } catch (e) {
+    throw new Error("자세 인식 AI를 내려받지 못했어요. 폰의 모바일 데이터(인터넷)를 확인하세요. (" + e.message + ")");
+  }
+  status("② 자세 인식 AI 모델을 준비하는 중... (처음 한 번은 10~30초)");
+  const fs = await FilesetResolver.forVisionTasks(MP_URL + "/wasm");
+  const opts = d => ({
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+      delegate: d
+    },
+    runningMode: "VIDEO", numPoses: 1
+  });
+  try { landmarker = await PoseLandmarker.createFromOptions(fs, opts("GPU")); }
+  catch (e) { landmarker = await PoseLandmarker.createFromOptions(fs, opts("CPU")); }
+}
+
 // ---- 시작 / 정지 ----
 async function start() {
   if (!window.isSecureContext || !navigator.mediaDevices) {
@@ -928,26 +1202,7 @@ async function start() {
   }
   $("btn").disabled = true;
   try {
-    if (!landmarker) {
-      status("① 자세 인식 AI 프로그램을 내려받는 중...");
-      try {
-        const mp = await import(MP_URL + "/vision_bundle.mjs");
-        PoseLandmarker = mp.PoseLandmarker; FilesetResolver = mp.FilesetResolver;
-      } catch (e) {
-        throw new Error("자세 인식 AI를 내려받지 못했어요. 폰의 모바일 데이터(인터넷)를 확인하세요. (" + e.message + ")");
-      }
-      status("② 자세 인식 AI 모델을 준비하는 중... (처음 한 번은 10~30초)");
-      const fs = await FilesetResolver.forVisionTasks(MP_URL + "/wasm");
-      const opts = d => ({
-        baseOptions: {
-          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
-          delegate: d
-        },
-        runningMode: "VIDEO", numPoses: 1
-      });
-      try { landmarker = await PoseLandmarker.createFromOptions(fs, opts("GPU")); }
-      catch (e) { landmarker = await PoseLandmarker.createFromOptions(fs, opts("CPU")); }
-    }
+    await ensureLandmarker();
     status("③ 카메라를 켜는 중... (카메라 권한을 물으면 '허용')");
     await openCamera();
     try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
@@ -972,6 +1227,11 @@ function stop() {
   if (running && session) { saveSession().catch(() => {}); }
   session = null;
   running = false;
+  if (fileMode) {
+    fileMode = false; vid.onended = null; vid.pause();
+    vid.removeAttribute("src"); vid.load();
+    if (fileUrl) { URL.revokeObjectURL(fileUrl); fileUrl = null; }
+  }
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   $("btn").textContent = "▶ 연습 시작"; $("btn").className = "";
